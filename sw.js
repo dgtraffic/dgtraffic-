@@ -1,5 +1,5 @@
 // 오프라인에서도 동작하도록 앱 파일을 캐시합니다. 파일을 바꾸면 VERSION을 올리세요.
-const VERSION = 'hq-v1';
+const VERSION = 'hq-v2';
 const FILES = [
   './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png'
