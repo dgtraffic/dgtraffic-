@@ -1,0 +1,17 @@
+{
+  "name": "학원 퀘스트 - 숙제 히어로즈",
+  "short_name": "학원퀘스트",
+  "description": "학원 출석·숙제 체크로 코인을 모아 캐릭터를 키우고 일요일 보스를 함께 물리치는 앱",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1220",
+  "theme_color": "#0f1220",
+  "lang": "ko",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
