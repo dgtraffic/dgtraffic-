@@ -24,21 +24,35 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run sync
-      - name: 업로드 키 준비 (시크릿이 있을 때만 서명)
+      - name: 업로드 키 준비
         env:
           KEY: ${{ secrets.EB_KEYSTORE_BASE64 }}
+          PW: ${{ secrets.EB_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.EB_KEY_ALIAS }}
         run: |
-          if [ -n "$KEY" ]; then
-            echo "$KEY" | base64 -d > "$RUNNER_TEMP/upload.jks"
-            echo "EB_KEYSTORE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+          F="$RUNNER_TEMP/upload.jks"
+          if [ -n "$KEY" ] && [ -n "$PW" ]; then
+            printf %s "$KEY" | base64 -di > "$F"
+            ALIAS="${ALIAS:-upload}"
+            echo "EB_REAL_KEY=1" >> "$GITHUB_ENV"
+          elif [ -n "$KEY$PW" ]; then
+            echo "::error::EB_KEYSTORE_BASE64 와 EB_STORE_PASSWORD 를 둘 다 등록해야 합니다"; exit 1
           else
-            echo "::notice::업로드 키가 없어 서명되지 않은 AAB를 만듭니다"
+            echo "::notice::업로드 키가 없어 1회용 키로 서명 과정만 시험합니다. 스토어용 AAB는 만들지 않습니다"
+            PW=$(openssl rand -hex 16); ALIAS=test; echo "::add-mask::$PW"
+            keytool -genkeypair -keystore "$F" -storetype PKCS12 -alias test -keyalg RSA -keysize 2048 -validity 1 -dname CN=test -storepass "$PW"
           fi
+          keytool -list -keystore "$F" -alias "$ALIAS" -storepass "$PW" >/dev/null || { echo "::error::키를 열 수 없습니다. 비밀번호와 별칭(EB_KEY_ALIAS)을 확인하세요"; exit 1; }
+          { echo "EB_KEYSTORE=$F"; echo "EB_KEY_ALIAS=$ALIAS"; echo "EB_STORE_PASSWORD=$PW"; echo "EB_VERSION_CODE=$GITHUB_RUN_NUMBER"; } >> "$GITHUB_ENV"
       - name: APK와 AAB 빌드
-        env:
-          EB_STORE_PASSWORD: ${{ secrets.EB_STORE_PASSWORD }}
-          EB_KEY_ALIAS: ${{ secrets.EB_KEY_ALIAS }}
         run: cd android && chmod +x gradlew && ./gradlew --no-daemon assembleDebug bundleRelease
+      - name: AAB 서명 확인
+        run: |
+          AAB=android/app/build/outputs/bundle/release/app-release.aab
+          jarsigner -verify "$AAB" | tee sign.txt; grep -q 'jar verified' sign.txt
+          WANT=$(keytool -list -v -keystore "$EB_KEYSTORE" -alias "$EB_KEY_ALIAS" -storepass "$EB_STORE_PASSWORD" | grep -m1 'SHA256:' | tr -d ' \t')
+          GOT=$(keytool -printcert -jarfile "$AAB" | grep -m1 'SHA256:' | tr -d ' \t')
+          echo "서명 인증서 $GOT / versionCode $EB_VERSION_CODE"; [ "$WANT" = "$GOT" ]
       - name: 광고 ID 권한이 없는지 확인 (아동 대상 앱)
         run: |
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
@@ -50,8 +64,9 @@ jobs:
           path: epic-brawl/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: env.EB_REAL_KEY == '1'
         with:
-          name: epic-brawl-aab
+          name: epic-brawl-aab-signed
           path: epic-brawl/android/app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
   smoke:

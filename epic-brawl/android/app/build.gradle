@@ -13,7 +13,7 @@ android {
     defaultConfig {
         applicationId "com.dgtraffic.epicbrawl"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1 // 스토어에 올릴 때마다 1씩 증가
+        versionCode((System.getenv("EB_VERSION_CODE") ?: "1").toInteger()) // GitHub 빌드 번호로 자동 증가
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

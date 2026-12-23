@@ -25,13 +25,20 @@
    - 광고 단위 ID(`/` 포함) 2개 → `www/config.js`, 그리고 `testing: false`
    - 지금 들어 있는 것은 구글 테스트 ID라 **수익이 나지 않습니다**
    - 자기 앱의 실제 광고를 직접 누르면 애드몹 계정이 정지될 수 있습니다
-3. **업로드 키**: 본인 컴퓨터에서 생성하고 안전하게 백업
+3. **업로드 키 등록**: 저장소 Settings → Secrets and variables → Actions → New repository secret 에서 추가
+
+   | 이름 | 값 |
+   |---|---|
+   | `EB_KEYSTORE_BASE64` | 키 파일을 base64로 바꾼 한 줄 전체 |
+   | `EB_STORE_PASSWORD` | 키 비밀번호 |
+   | `EB_KEY_ALIAS` | `upload` (생략하면 `upload`) |
+
+   키 파일과 비밀번호는 저장소에 넣지 말고 따로 백업하세요. 키를 직접 만들려면:
    ```
-   keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000
+   keytool -genkeypair -keystore upload.jks -storetype PKCS12 -alias upload -keyalg RSA -keysize 4096 -validity 10950
    base64 -w0 upload.jks   # 맥: base64 -i upload.jks
    ```
-   GitHub 저장소 Settings → Secrets and variables → Actions 에 추가: `EB_KEYSTORE_BASE64`, `EB_STORE_PASSWORD`, `EB_KEY_ALIAS`(`upload`). 키 비밀번호는 저장소 비밀번호와 같게 만드세요.
-4. **AAB 받기**: Actions를 다시 실행하고 `epic-brawl-aab`를 내려받기
+4. **AAB 받기**: Actions에서 빌드를 다시 실행하고 `epic-brawl-aab-signed`를 내려받기. 비밀값이 없으면 이 파일은 만들어지지 않습니다. versionCode는 빌드 번호로 자동 증가하므로, 스토어에 새로 올릴 때는 '다시 실행'이 아니라 새 빌드(푸시)를 사용하세요
 5. **콘솔 등록**: AAB, `store/listing.md` 문구, `store/` 이미지, 개인정보처리방침 주소를 입력
    - 방침 주소: 이 브랜치를 기본 브랜치에 합치면 `https://dgtraffic.github.io/dgtraffic-/epic-brawl/www/privacy.html`
    - 데이터 보안: 애드몹이 처리하는 대략적 위치, 앱 활동, 진단 정보를 신고
@@ -39,8 +46,7 @@
    - 광고 ID 선언: "사용 안 함"
    - 구글 가족 정책 때문에 애드몹 미디에이션으로 인증되지 않은 광고 네트워크를 추가하면 안 됩니다. 애드몹 콘솔에서도 앱을 아동 대상으로 표시하세요
    - 콘텐츠 등급 설문 작성(국내 등급 포함)
-6. **비공개 테스트**: 새 개인 계정은 테스터 12명이 14일 연속 참여해야 정식 출시를 신청할 수 있습니다
-7. 업데이트할 때마다 `android/app/build.gradle`의 `versionCode`를 1 올리기
+6. **비공개 테스트**: 새 개인 계정은 테스터 12명 이상이 14일 연속 참여해야 정식 출시를 신청할 수 있습니다. 모집 안내문과 진행 방법은 [`store/closed-test.md`](store/closed-test.md)
 
 앱 ID `com.dgtraffic.epicbrawl`은 첫 업로드 후 바꿀 수 없으니 그 전에 확정하세요. 광고 수익이 생기면 게임제작업 등록과 사업자등록이 필요한지 관할 구청과 세무서에 확인하세요.
 
