@@ -264,6 +264,11 @@
       App.exitApp();
     });
   }
+  // 광고가 늦게 준비되면 상점·설정 화면을 그 자리에서 갱신
+  window.addEventListener('eb-ads', () => {
+    if (screen !== 'shop' && screen !== 'settings') return;
+    const top = $('.screen').scrollTop; screens[screen](); $('.screen').scrollTop = top;
+  });
   go('home');
   Ads.init();
 })();

@@ -5,7 +5,7 @@ APK=$1; PKG=com.dgtraffic.epicbrawl; IMG='system-images;android-35;google_apis;x
 export ANDROID_AVD_HOME=$HOME/.android/avd
 export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH
 mkdir -p smoke "$ANDROID_AVD_HOME"
-fail() { echo "::error::$1"; tail -30 smoke/emulator.log; grep -E "$PKG|Capacitor|AndroidRuntime|Ads *:" smoke/logcat.txt 2>/dev/null | tail -40; exit 1; }
+fail() { echo "::error::$1"; tail -30 smoke/emulator.log; grep -E "Capacitor|chromium|Ads *:|UserMessagingPlatform|FATAL|광고" smoke/logcat.txt 2>/dev/null | grep -v uiautomator | tail -60; exit 1; }
 sudo chmod 666 /dev/kvm
 (yes 2>/dev/null || true) | sdkmanager --install "$IMG" emulator platform-tools >/dev/null
 echo no | avdmanager create avd -n t -k "$IMG" -d pixel_6 --force
@@ -27,8 +27,7 @@ wait_text() { for _ in $(seq 1 20); do dump; if grep -q "$1" smoke/ui.xml; then 
 tap() { local b; b=$(grep "$1" smoke/ui.xml | tail -1 | grep -oE 'bounds="[^"]+"' | grep -oE '[0-9]+' | tr '\n' ' '); set -- $b; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); }
 wait_text '컴퓨터와 대전'
 adb exec-out screencap -p > smoke/1-home.png
-sleep 15 # 광고 SDK 준비
-dump; tap '상점'
+tap '상점' # 광고가 준비되기 전에 열어도 버튼이 나중에 나타나야 함
 wait_text '광고 보고 금 30 받기'
 adb exec-out screencap -p > smoke/2-shop.png
 adb shell input keyevent BACK
