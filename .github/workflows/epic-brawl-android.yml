@@ -39,6 +39,11 @@ jobs:
           EB_STORE_PASSWORD: ${{ secrets.EB_STORE_PASSWORD }}
           EB_KEY_ALIAS: ${{ secrets.EB_KEY_ALIAS }}
         run: cd android && chmod +x gradlew && ./gradlew --no-daemon assembleDebug bundleRelease
+      - name: 광고 ID 권한이 없는지 확인 (아동 대상 앱)
+        run: |
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$AAPT" dump permissions android/app/build/outputs/apk/debug/app-debug.apk | tee perms.txt
+          ! grep -E 'AD_ID|ADSERVICES' perms.txt
       - uses: actions/upload-artifact@v4
         with:
           name: epic-brawl-apk

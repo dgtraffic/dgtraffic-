@@ -3,13 +3,13 @@ const EB = require('../www/engine.js'), AI = require('../www/ai.js');
 function rngOf(seed) { return () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 // a가 0번, b가 1번으로 싸우는 상황 만들기
 function fight(a, b, o = {}) {
-  const s = EB.newGame(rngOf(1), o.leader ?? 0);
+  const s = EB.newGame(rngOf(1), 2, o.leader ?? 0);
   s.phase = 'battle';
   const rest = EB.CARDS.map((c) => c.id).filter((x) => x !== a && x !== b);
   s.players[0].hand = [a, ...rest.splice(0, o.h0 ?? 2)]; s.players[1].hand = [b, ...rest.splice(0, o.h1 ?? 2)];
   s.pool = o.pool ?? rest;
   Object.assign(s.players[0], o.p0); Object.assign(s.players[1], o.p1);
-  const r = EB.battle(s, a, b, rngOf(2));
+  const r = EB.battle(s, [a, b], rngOf(2));
   return { s, r, A: s.players[0], B: s.players[1] };
 }
 const loot = (p) => [p.gold, p.silver, p.tokens];
@@ -43,18 +43,38 @@ test('서리 마녀: 능력·토큰 봉인', () => {
 test('방패: 금 파괴 차단 + 다음 턴 드로우', () => {
   const x = fight('golem', 'shield', { p1: { gold: 1, debuff: 2 } }); assert.equal(x.r.winner, 0); assert.equal(x.B.gold, 1);
   const n = x.B.hand.length; EB.beginRound(x.s, rngOf(3)); assert.equal(x.B.hand.length, n + 1); });
-test('여우: 승리 시 은 2 추가, 상대 은 1', () => { const { A, B } = fight('fox', 'cat', { p1: { debuff: 1 } }); assert.deepEqual(loot(A), [1, 4, 0]); assert.equal(B.silver, 3); });
+test('여우: 승리 시 은 1 추가, 패배 시 승자 획득 1개 취소', () => {
+  let x = fight('fox', 'cat', { p1: { debuff: 1 } }); assert.deepEqual(loot(x.A), [1, 3, 0]);
+  x = fight('fox', 'iz'); assert.deepEqual(loot(x.B), [0, 2, 0]); });
+test('호랑이: 은 우선 강탈, 다음 턴 드로우, 방패에는 막힘', () => {
+  let x = fight('tiger', 'iz'); assert.deepEqual(loot(x.A), [1, 3, 0]); assert.equal(x.A.bonusDraw, 1);
+  x = fight('tiger', 'iz', { p1: { silver: 0, gold: 1 } }); assert.deepEqual(loot(x.A), [2, 2, 0]);
+  assert.equal(fight('tiger', 'shield').B.silver, 2); });
+test('사슴: 패배해도 전리품 유지, 다음 라운드 은 1', () => {
+  const x = fight('deer', 'tiger'); assert.equal(x.A.silver, 2); EB.beginRound(x.s, rngOf(3)); assert.equal(x.A.silver, 3); });
+test('대장장이: 다음 교전 +2, 토큰 소모, 서리 마녀에 봉인', () => {
+  const x = fight('smith', 'cat'); assert.deepEqual([x.A.tokens, x.A.forge], [1, 1]);
+  let y = fight('golem', 'iz', { p0: { tokens: 1, forge: 1 } }); assert.equal(y.r.values[0], 5); assert.equal(y.A.tokens, 0);
+  y = fight('golem', 'frost', { p0: { tokens: 1, forge: 1 } }); assert.equal(y.r.values[0], 3); });
+test('사냥꾼: 손패 1장 제외, 은 강탈', () => {
+  const x = fight('hunter', 'cat'); assert.equal(x.B.hand.length, 1); assert.equal(x.s.removed.length, 1); assert.deepEqual(loot(x.A), [1, 3, 0]); });
+test('3인전: 최고 전투력 승리, 봉인은 전원, 동률은 전원 패배', () => {
+  const g = (ids) => { const s = EB.newGame(rngOf(1), 3, 0); s.phase = 'battle'; ids.forEach((id, i) => { s.players[i].hand = [id]; }); return EB.battle(s, ids, rngOf(2)); };
+  assert.equal(g(['cat', 'iz', 'golem']).winner, 1);
+  assert.deepEqual(g(['frost', 'goblin', 'crow']).values, [3, 3, 1]);
+  const t = g(['shield', 'iz', 'cat']); assert.equal(t.winner, null); assert.equal(t.draw, false);
+  assert.ok(g(['lightmage', 'iz', 'cat']).draw); });
 
-test('무작위 대전 5000판: 항상 끝나고, 카드는 유일하며, 전리품이 음수가 아님', () => {
-  for (let g = 0; g < 5000; g++) {
-    const rng = rngOf(g), s = EB.newGame(rng); let n = 0;
+for (const n of [2, 3]) test(`무작위 ${n}인전 4000판: 항상 끝나고, 카드는 유일하며, 전리품이 음수가 아님`, () => {
+  for (let g = 0; g < 4000; g++) {
+    const rng = rngOf(g), s = EB.newGame(rng, n); let k = 0;
     while (s.phase !== 'over') {
-      assert.ok(n++ < 60);
+      assert.ok(k++ < 90);
       if (s.phase === 'next') EB.beginRound(s, rng);
       else if (s.phase === 'draft') EB.draft(s, EB.drafter(s), s.pool[Math.floor(rng() * s.pool.length)]);
-      else EB.battle(s, ...s.players.map((p) => p.hand[Math.floor(rng() * p.hand.length)]), rng);
-      const all = [...s.pool, ...s.players.flatMap((p) => [...p.hand, ...p.used])];
-      assert.equal(new Set(all).size, 14); assert.equal(all.length, 14);
+      else EB.battle(s, s.players.map((p) => p.hand[Math.floor(rng() * p.hand.length)]), rng);
+      const all = [...s.pool, ...s.removed, ...s.players.flatMap((p) => [...p.hand, ...p.used])];
+      assert.equal(new Set(all).size, EB.CARDS.length); assert.equal(all.length, EB.CARDS.length);
       s.players.forEach((p) => loot(p).forEach((v) => assert.ok(v >= 0)));
     }
   }

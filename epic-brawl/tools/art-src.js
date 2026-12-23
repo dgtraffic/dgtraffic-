@@ -26,6 +26,7 @@
     fox: ['#ffd0dc', '#a83f72', () => body('#2f8f6a') + p('M54 86L48 28L88 58Z', '#ef7d32') + p('M146 86L152 28L112 58Z', '#ef7d32') + p('M48 88Q60 56 100 56T152 88Q140 134 100 146Q60 134 48 88Z', '#f58b3c') + p('M52 98Q78 100 100 128Q122 100 148 98Q136 134 100 146Q64 134 52 98Z', '#fff6ea', 'stroke="none"') + line('M76 94Q83 87 90 94M110 94Q117 87 124 94') + e(100, 126, 7, 5, K, 'stroke="none"') + p('M56 64Q92 36 150 56L138 68Q100 56 62 74Z', '#2f8f6a') + p('M144 54Q168 22 176 34Q170 52 148 60Z', '#ffe14d') + p('M114 152Q100 200 140 200T166 152Q154 164 140 164T114 152Z', '#c98b4b') + line('M129 166V196M140 166V198M151 166V196', '#fff3d6', 3) + line('M26 134V104L44 98V128', '#fff', 5) + c(21, 135, 7, '#fff', 'stroke="none"') + c(39, 129, 7, '#fff', 'stroke="none"')],
   };
   window.EBArt = {
+    raw: (id) => A[id],
     svg(id) {
       const [a, b, f] = A[id], g = 'g' + id;
       return `<svg viewBox="0 0 200 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><radialGradient id="${g}" cy=".4" r=".75"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></radialGradient></defs><rect width="200" height="200" fill="url(#${g})"/><g stroke="${K}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">${f()}</g></svg>`;

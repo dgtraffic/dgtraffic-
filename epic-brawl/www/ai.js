@@ -8,13 +8,13 @@
     for (let n = 0; n < 60 && s.phase !== 'over'; n++) {
       if (s.phase === 'next') EB.beginRound(s, rng);
       else if (s.phase === 'draft') EB.draft(s, EB.drafter(s), pick(s.pool, rng));
-      else EB.battle(s, pick(s.players[0].hand, rng), pick(s.players[1].hand, rng), rng);
+      else EB.battle(s, s.players.map((p) => pick(p.hand, rng)), rng);
     }
     return s;
   }
   function value(s, me) {
     const r = EB.result(s);
-    return (r.winner === me ? 10 : r.winner === null ? 0 : -10) + (r.pts[me] - r.pts[1 - me]);
+    return (r.winner === me ? 10 : r.winner === null ? 0 : -10) + (r.pts[me] - Math.max(...r.pts.filter((_, i) => i !== me)));
   }
   function chooseDraft(s, me, level, rng = Math.random) {
     if (level === 0 || s.pool.length === 1) return pick(s.pool, rng);
@@ -28,14 +28,24 @@
     return best;
   }
   function chooseBattle(s, me, level, rng = Math.random) {
-    const mine = s.players[me].hand, opp = s.players[1 - me].hand;
+    const n = s.players.length, mine = s.players[me].hand;
     if (level === 0 || mine.length === 1) return pick(mine, rng);
     const N = level === 2 ? 60 : 8;
+    if (n > 2) { // 3인전: 상대들이 아무 카드나 낸다고 가정한 기댓값
+      const T = N * 4;
+      const e = mine.map((a) => {
+        let t = 0;
+        for (let k = 0; k < T; k++) { const c = EB.clone(s); EB.battle(c, c.players.map((p, i) => (i === me ? a : pick(p.hand, rng))), rng); t += value(playout(c, rng), me); }
+        return t;
+      });
+      return mine[e.indexOf(Math.max(...e))];
+    }
+    const opp = s.players[1 - me].hand;
     const M = mine.map((a) => opp.map((b) => {
       let t = 0;
       for (let k = 0; k < N; k++) {
         const c = EB.clone(s);
-        if (me === 0) EB.battle(c, a, b, rng); else EB.battle(c, b, a, rng);
+        EB.battle(c, me === 0 ? [a, b] : [b, a], rng);
         t += value(playout(c, rng), me);
       }
       return t / N;

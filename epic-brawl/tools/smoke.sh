@@ -33,6 +33,7 @@ wait_text '광고 보고 30 코인 받기'
 adb exec-out screencap -p > smoke/2-shop.png
 adb shell input keyevent BACK
 wait_text '컴퓨터와 대전'; tap '컴퓨터와 대전'
+wait_text '3인전'; tap '3인전'
 wait_text '난이도'; tap '쉬움'
 wait_text '처음 오셨네요'
 adb exec-out screencap -p > smoke/3-game.png

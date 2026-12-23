@@ -7,6 +7,6 @@ window.EB_CONFIG = {
     interstitial: 'ca-app-pub-3940256099942544/1033173712',
     rewarded: 'ca-app-pub-3940256099942544/5224354917',
     matchesPerInterstitial: 2, // 몇 판마다 전면 광고를 낼지
-    childDirected: false, // 대상 연령에 만 13세 미만을 포함하면 true
+    childDirected: true, // 만 13세 미만 대상: 아동용 광고 처리 + 전체 이용가 광고만
   },
 };
