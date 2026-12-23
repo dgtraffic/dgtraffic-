@@ -65,6 +65,16 @@ test('3인전: 최고 전투력 승리, 봉인은 전원, 동률은 전원 패�
   const t = g(['shield', 'iz', 'cat']); assert.equal(t.winner, null); assert.equal(t.draw, false);
   assert.ok(g(['lightmage', 'iz', 'cat']).draw); });
 
+test('육성: 레벨과 길에 따른 전투력·은 보정', () => {
+  const t = (id, lv, path) => ({ train: { [id]: { lv, path } } });
+  assert.equal(fight('iz', 'cat', { p0: t('iz', 1) }).r.values[0], 3);
+  assert.equal(fight('iz', 'cat', { p0: t('iz', 5, 'power') }).r.values[0], 7);
+  assert.equal(fight('crow', 'cat', { p0: t('crow', 2) }).r.values[0], 7);
+  const w = fight('iz', 'cat', { p0: t('iz', 3, 'wealth') }); assert.equal(w.r.values[0], 4); assert.deepEqual(loot(w.A), [1, 6, 0]);
+  const g = fight('cat', 'iz', { p0: t('cat', 5, 'grit') }); assert.equal(g.r.values[0], 3); assert.equal(g.A.silver, 4);
+  assert.equal(EB.shownVal('crow', { lv: 1 }), '0(6)'); assert.equal(EB.shownVal('goblin', { lv: 4, path: 'wealth' }), '6'); assert.equal(EB.shownVal('turtle', { lv: 1 }), '?-1');
+  assert.deepEqual([1, 2, 3, 4, 5].map(EB.stage), [1, 1, 2, 2, 3]); });
+
 for (const n of [2, 3]) test(`무작위 ${n}인전 4000판: 항상 끝나고, 카드는 유일하며, 전리품이 음수가 아님`, () => {
   for (let g = 0; g < 4000; g++) {
     const rng = rngOf(g), s = EB.newGame(rng, n); let k = 0;

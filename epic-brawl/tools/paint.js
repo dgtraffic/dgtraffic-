@@ -1,6 +1,6 @@
-// 원화가 없는 캐릭터의 SVG에 명암·질감을 입혀 www/art/*.webp 로 저장: node tools/paint.js
+// 원화가 없는 캐릭터의 SVG에 명암·질감을 입혀 tools/art/*.webp 로 저장: node tools/paint.js
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
-const out = path.join(__dirname, '../www/art/');
+const out = path.join(__dirname, 'art/');
 const IDS = ['villager', 'golem', 'goblin', 'frog', 'iz', 'lightmage', 'knight', 'crow', 'turtle'];
 (async () => {
   const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 492, height: 600 } });

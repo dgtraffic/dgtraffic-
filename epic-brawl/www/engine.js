@@ -22,6 +22,28 @@
     { id: 'hunter', color: '#45305f', name: '그림자 사냥꾼', base: 3, val: '3', text: '승리하면 상대 손패 1장을 무작위로 제외하고 은 1개를 빼앗음' },
   ];
   const BY_ID = Object.fromEntries(CARDS.map((c) => [c.id, c]));
+  // ---------- 육성 ----------
+  // Lv.1 전투력 -1 → Lv.2 기본 → Lv.3 길 효과 → Lv.4 전투력 +1 → Lv.5 길 효과 2배
+  const PATHS = {
+    power: { name: '힘의 길', unit: (n) => `전투력 +${n}` },
+    wealth: { name: '재물의 길', unit: (n) => `승리하면 은 ${n * 4}개 추가 획득` },
+    grit: { name: '인내의 길', unit: (n) => `패배해도 은 ${n}개 획득` },
+  };
+  const MAX_LV = 5, COST = [0, 20, 50, 100, 200]; // COST[lv] = lv 에서 다음 레벨로 올리는 금
+  const stage = (lv) => (lv >= 5 ? 3 : lv >= 3 ? 2 : 1);
+  function perk(t) {
+    if (!t) return { mod: 0, win: 0, lose: 0 };
+    const n = t.lv >= 5 ? 2 : t.lv >= 3 ? 1 : 0, path = t.path || 'power';
+    return { mod: (t.lv === 1 ? -1 : t.lv >= 4 ? 1 : 0) + (path === 'power' ? n : 0), win: path === 'wealth' ? n * 4 : 0, lose: path === 'grit' ? n : 0 };
+  }
+  // 카드에 표시할 전투력 (육성 보정 포함)
+  function shownVal(id, t) {
+    const m = perk(t).mod, v = BY_ID[id].val;
+    if (!m) return v;
+    if (v === '?') return m > 0 ? `?+${m}` : `?${m}`;
+    if (v === '3+2') return String(Math.max(0, 5 + m));
+    return v.replace(/\d+/g, (x) => Math.max(0, +x + m));
+  }
   const START_SILVER = 2, HAND = 3;
 
   const score = (p) => p.gold * 3 + p.silver + p.tokens;
@@ -30,9 +52,10 @@
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
     return a;
   }
-  function newGame(rng = Math.random, n = 2, leader) {
+  // trains[i] = i번 플레이어의 육성 상태 { 카드id: { lv, path } }. 생략하면 모두 기본 능력
+  function newGame(rng = Math.random, n = 2, leader, trains = []) {
     const pool = shuffle(CARDS.map((c) => c.id), rng);
-    const mk = () => ({ hand: pool.splice(0, HAND), gold: 0, silver: START_SILVER, tokens: 0, used: [], debuff: 0, forge: 0, bonusDraw: 0, bonusSilver: 0 });
+    const mk = (_, i) => ({ train: trains[i] || {}, hand: pool.splice(0, HAND), gold: 0, silver: START_SILVER, tokens: 0, used: [], debuff: 0, forge: 0, bonusDraw: 0, bonusSilver: 0 });
     return { players: Array.from({ length: n }, mk), pool, removed: [], leader: leader ?? Math.floor(rng() * n), round: 1, phase: 'draft', drafted: 0, lastWinner: null };
   }
   function clone(s) {
@@ -86,6 +109,7 @@
     const handSize = P.map((p) => p.hand.length);
     const others = (i) => all.filter((x) => x !== i);
     const richest = (i) => others(i).reduce((a, b) => (score(P[b]) > score(P[a]) ? b : a));
+    const perks = ids.map((id, i) => perk(P[i].train[id]));
     // ① 봉인
     const sealed = ids.map((id, i) => id !== 'frost' && ids.includes('frost'));
     sealed.forEach((x, i) => x && say(ids.indexOf('frost'), `서리 마녀가 ${BY_ID[ids[i]].name}의 능력을 봉인!`));
@@ -112,6 +136,7 @@
         }
         if (ids[i] === 'turtle') { v = Math.max(2, p.used.length * 2); say(i, `전략가 거북이 전투력 ${v} (사용한 카드 ${p.used.length}장)`); }
       }
+      if (perks[i].mod) { v = Math.max(0, v + perks[i].mod); say(i, `${BY_ID[ids[i]].name} Lv.${p.train[ids[i]].lv} 전투력 ${perks[i].mod > 0 ? '+' : ''}${perks[i].mod}`); }
       if (p.forge) {
         p.forge = 0; p.tokens--;
         if (sealed[i]) say(i, '대장간 토큰이 봉인되어 사라졌다'); else { v += 2; say(i, '대장간 토큰 사용! 전투력 +2'); }
@@ -147,6 +172,7 @@
           else gain.silver++;
         }
         if (has(winner, 'fox')) gain.silver++;
+        gain.silver += perks[winner].win;
         if (song !== undefined) { gain[gain.gold ? 'gold' : 'silver']--; say(song, '여우의 노래! 승자의 전리품 획득 1개 취소'); }
         w.gold += gain.gold; w.silver += gain.silver;
         const got = [gain.gold && `금 ${gain.gold}개`, gain.silver && `은 ${gain.silver}개`].filter(Boolean).join(', ');
@@ -159,6 +185,7 @@
     }
     for (const i of all) if (lost[i]) {
       const t = P[foe(i)];
+      if (perks[i].lose) { P[i].silver += perks[i].lose; say(i, `인내의 길: 은 ${perks[i].lose}개 획득`); }
       if (has(i, 'alchemist')) { t.debuff += 2; say(i, '폭발! 전리품 획득 취소, 상대의 다음 전투력 -2'); }
       if (has(i, 'villager')) { steal(foe(i), i); t.debuff += 1; say(i, '상대의 다음 전투력 -1'); }
       if (has(i, 'shield')) { P[i].bonusDraw++; say(i, '다음 턴에 카드 1장 드로우'); }
@@ -195,6 +222,6 @@
     }
     return { pts, winner: tied.length === 1 ? tied[0] : null, reason };
   }
-  root.EB = { CARDS, BY_ID, score, newGame, clone, drafter, beginRound, draft, battle, result };
+  root.EB = { PATHS, MAX_LV, COST, stage, perk, shownVal, CARDS, BY_ID, score, newGame, clone, drafter, beginRound, draft, battle, result };
   if (typeof module !== 'undefined') module.exports = root.EB;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -29,8 +29,12 @@ wait_text '컴퓨터와 대전'
 adb exec-out screencap -p > smoke/1-home.png
 sleep 15 # 광고 SDK 준비
 dump; tap '상점'
-wait_text '광고 보고 30 코인 받기'
+wait_text '광고 보고 금 30 받기'
 adb exec-out screencap -p > smoke/2-shop.png
+adb shell input keyevent BACK
+wait_text '컴퓨터와 대전'; tap '캐릭터 육성'
+wait_text '대전에서 번 금으로 강화'
+adb exec-out screencap -p > smoke/2-grow.png
 adb shell input keyevent BACK
 wait_text '컴퓨터와 대전'; tap '컴퓨터와 대전'
 wait_text '3인전'; tap '3인전'
