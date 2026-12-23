@@ -1,0 +1,41 @@
+# 에픽난투
+
+보드게임 《에픽난투》의 2인용 규칙으로 만든 안드로이드 카드 게임. 화면은 `www/`(HTML/JS), 앱 포장은 Capacitor(`android/`)입니다.
+
+- 바로 해보기: `www/index.html`을 브라우저로 열기
+- 규칙 테스트: `npm test` / 카드 균형 확인: `npm run balance`
+- 카드 능력과 수치: `www/engine.js`
+- 앱 빌드: 이 폴더를 푸시하면 GitHub Actions가 APK와 AAB를 만듭니다
+
+## 원문에서 정해지지 않아 새로 정한 규칙
+- 원문의 2인용 표(13종)에 빠져 있던 **음유시인 여우**를 2인용으로 바꿔 14종으로 구성
+- 교전 승리 보상은 금 1개, 시작할 때 각자 은 2개
+- 중앙 카드는 모두 공개하고 직접 골라 영입. 손패도 서로 공개
+- 선공은 매 라운드 교대. 동률이면 양쪽 모두 패배(패배 효과 발동)
+- 봉인된 백기사의 전투력은 1, 전략가 거북이는 2
+
+## 출시 순서
+1. **개발자 계정**: play.google.com/console 에서 가입(등록비 25달러, 1회)하고 본인 확인
+2. **애드몹**: apps.admob.com 에서 앱을 등록하고 전면 광고, 보상형 광고 단위를 생성
+   - 앱 ID(`~` 포함) → `android/app/src/main/res/values/strings.xml`의 `admob_app_id`
+   - 광고 단위 ID(`/` 포함) 2개 → `www/config.js`, 그리고 `testing: false`
+   - 지금 들어 있는 것은 구글 테스트 ID라 **수익이 나지 않습니다**
+   - 자기 앱의 실제 광고를 직접 누르면 애드몹 계정이 정지될 수 있습니다
+3. **업로드 키**: 본인 컴퓨터에서 생성하고 안전하게 백업
+   ```
+   keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000
+   base64 -w0 upload.jks   # 맥: base64 -i upload.jks
+   ```
+   GitHub 저장소 Settings → Secrets and variables → Actions 에 추가: `EB_KEYSTORE_BASE64`, `EB_STORE_PASSWORD`, `EB_KEY_ALIAS`(`upload`). 키 비밀번호는 저장소 비밀번호와 같게 만드세요.
+4. **AAB 받기**: Actions를 다시 실행하고 `epic-brawl-aab`를 내려받기
+5. **콘솔 등록**: AAB, `store/listing.md` 문구, `store/` 이미지, 개인정보처리방침 주소를 입력
+   - 방침 주소: 이 브랜치를 기본 브랜치에 합치면 `https://dgtraffic.github.io/dgtraffic-/epic-brawl/www/privacy.html`
+   - 데이터 보안: 애드몹이 수집하는 기기 ID, 대략적 위치, 앱 활동, 진단 정보를 신고
+   - 대상 연령: 만 13세 미만을 포함하면 구글 가족 정책이 적용됩니다. `www/config.js`의 `childDirected`를 `true`로 바꾸세요
+   - 콘텐츠 등급 설문 작성(국내 등급 포함)
+6. **비공개 테스트**: 새 개인 계정은 테스터 12명이 14일 연속 참여해야 정식 출시를 신청할 수 있습니다
+7. 업데이트할 때마다 `android/app/build.gradle`의 `versionCode`를 1 올리기
+
+앱 ID `com.dgtraffic.epicbrawl`은 첫 업로드 후 바꿀 수 없으니 그 전에 확정하세요. 광고 수익이 생기면 게임제작업 등록과 사업자등록이 필요한지 관할 구청과 세무서에 확인하세요.
+
+글꼴: Black Han Sans (SIL OFL, `www/fonts/LICENSE.txt`)

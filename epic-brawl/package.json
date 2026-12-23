@@ -1,0 +1,19 @@
+{
+  "name": "epic-brawl",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/engine.test.js",
+    "balance": "node tools/balance.js",
+    "sync": "cp node_modules/@capacitor/core/dist/capacitor.js www/vendor/capacitor.js && cap sync android"
+  },
+  "dependencies": {
+    "@capacitor-community/admob": "^9.1.2",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1"
+  }
+}

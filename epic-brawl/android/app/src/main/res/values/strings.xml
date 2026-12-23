@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">에픽난투</string>
+    <string name="title_activity_main">에픽난투</string>
+    <string name="package_name">com.dgtraffic.epicbrawl</string>
+    <string name="custom_url_scheme">com.dgtraffic.epicbrawl</string>
+    <!-- 구글 공개 테스트용 앱 ID. 출시 전에 애드몹에서 받은 앱 ID로 교체 -->
+    <string name="admob_app_id" translatable="false">ca-app-pub-3940256099942544~3347511713</string>
+</resources>
