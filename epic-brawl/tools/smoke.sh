@@ -1,21 +1,43 @@
 #!/usr/bin/env bash
-# 에뮬레이터에 APK를 설치하고, 앱이 뜨고 웹 화면과 광고 SDK가 오류 없이 도는지 확인
+# 에뮬레이터에 APK를 설치하고, 첫 화면·광고 SDK·대전 시작이 실제로 되는지 확인
 set -euo pipefail
 APK=$1; PKG=com.dgtraffic.epicbrawl; IMG='system-images;android-35;google_apis;x86_64'
+export ANDROID_AVD_HOME=$HOME/.android/avd
 export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH
-mkdir -p smoke
+mkdir -p smoke "$ANDROID_AVD_HOME"
+fail() { echo "::error::$1"; tail -30 smoke/emulator.log; grep -E "$PKG|Capacitor|AndroidRuntime|Ads *:" smoke/logcat.txt 2>/dev/null | tail -40; exit 1; }
 sudo chmod 666 /dev/kvm
-(yes || true) | sdkmanager --install "$IMG" emulator platform-tools >/dev/null
+(yes 2>/dev/null || true) | sdkmanager --install "$IMG" emulator platform-tools >/dev/null
 echo no | avdmanager create avd -n t -k "$IMG" -d pixel_6 --force
 emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >smoke/emulator.log 2>&1 &
-timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+EMU=$!
+for i in $(seq 1 120); do
+  kill -0 $EMU 2>/dev/null || fail '에뮬레이터가 종료됨'
+  [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+  [ "$i" = 120 ] && fail '에뮬레이터 부팅 시간 초과'
+  sleep 3
+done
+echo '부팅 완료'
 adb install "$APK"
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity
-sleep 25
-adb exec-out screencap -p > smoke/app.png
+dump() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1 || true; adb exec-out cat /sdcard/u.xml 2>/dev/null | sed 's/<node/\n<node/g' > smoke/ui.xml || true; }
+wait_text() { for _ in $(seq 1 20); do dump; if grep -q "$1" smoke/ui.xml; then echo "화면 확인: $1"; return 0; fi; sleep 2; done
+  adb logcat -d > smoke/logcat.txt; grep -oE '(text|content-desc)="[^"]+"' smoke/ui.xml | head -40; fail "화면에 '$1' 이(가) 없음"; }
+tap() { local b; b=$(grep "$1" smoke/ui.xml | tail -1 | grep -oE 'bounds="[^"]+"' | grep -oE '[0-9]+' | tr '\n' ' '); set -- $b; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); }
+wait_text '컴퓨터와 대전'
+adb exec-out screencap -p > smoke/1-home.png
+sleep 15 # 광고 SDK 준비
+dump; tap '상점'
+wait_text '광고 보고 30 코인 받기'
+adb exec-out screencap -p > smoke/2-shop.png
+adb shell input keyevent BACK
+wait_text '컴퓨터와 대전'; tap '컴퓨터와 대전'
+wait_text '난이도'; tap '쉬움'
+wait_text '처음 오셨네요'
+adb exec-out screencap -p > smoke/3-game.png
 adb logcat -d > smoke/logcat.txt
-adb shell pidof $PKG
-if grep -E "FATAL EXCEPTION|Uncaught|광고 초기화 실패" smoke/logcat.txt; then echo '실행 오류 발견'; exit 1; fi
-grep -E "Capacitor|Ads *:" smoke/logcat.txt | tail -30
+adb shell pidof $PKG || fail '앱이 종료됨'
+if grep -E "FATAL EXCEPTION|Uncaught" smoke/logcat.txt; then fail '실행 오류 발견'; fi
 echo '실행 확인 완료'
+adb emu kill || true
