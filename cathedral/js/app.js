@@ -84,12 +84,13 @@ $('shareApp').onclick = () => share({ title: '말씀의 성당', text: '성당 �
 let bip = null; const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone, ios = /iPhone|iPad/.test(navigator.userAgent);
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); bip = e; $('install').hidden = false; }); if (ios && !standalone) $('install').hidden = false;
 $('install').onclick = async () => { if (bip) { bip.prompt(); await bip.userChoice; bip = null; $('install').hidden = true; } else toast('Safari 아래쪽 공유 버튼을 누르고 ‘홈 화면에 추가’를 고르세요.', 7000); };
-$('export').onclick = async () => { const a = el('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ homilies: await allLocal(), priests: LS.get('priests', {}) }, null, 1)], { type: 'application/json' })); a.download = `말씀의성당-백업-${today()}.json`; a.click(); };
+$('export').onclick = async () => { const a = el('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ homilies: await allLocal(), priests: LS.get('priests', {}), prayers: LS.get('prayers', []) }, null, 1)], { type: 'application/json' })); a.download = `말씀의성당-백업-${today()}.json`; a.click(); };
 $('import').onclick = () => $('file').click();
 $('file').onchange = async e => {
   try {
     const d = JSON.parse(await e.target.files[0].text()), ok = (d.homilies || []).filter(h => h && typeof h.id === 'string' && typeof h.title === 'string' && /^\d{4}-\d\d-\d\d$/.test(h.date) && Array.isArray(h.paras) && h.paras.every(p => Array.isArray(p) && p.every(s => typeof s === 'string')));
-    await putLocal(...ok); if (d.priests) LS.set('priests', { ...LS.get('priests', {}), ...d.priests }); await load(); draw(); toast(`${ok.length}편을 불러왔습니다.`);
+    await putLocal(...ok); if (Array.isArray(d.prayers)) { const a = LS.get('prayers', []), h = new Set(a.map(p => p.d + p.t)); LS.set('prayers', [...a, ...d.prayers.filter(p => typeof p?.d === 'string' && typeof p?.t === 'string' && !h.has(p.d + p.t))]); }
+    if (d.priests) LS.set('priests', { ...LS.get('priests', {}), ...d.priests }); await load(); draw(); toast(`${ok.length}편을 불러왔습니다.`);
   } catch { toast('백업 파일을 읽지 못했습니다.'); } e.target.value = '';
 };
 $('pub').checked = LS.get('pub', false); $('pub').onchange = e => { LS.set('pub', e.target.checked); draw(); };
@@ -122,11 +123,12 @@ async function enter(id) {
   if (!chosen) { toast('먼저 말씀을 넣어 주세요.'); world.lobby(); return write(); }
   try { await openItem(chosen); } catch { world.lobby(); return toast('말씀을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.'); }
   place = id; scrollTo(0, 0); document.body.classList.add('in'); $('home').hidden = true; $('inside').hidden = false; $('where').textContent = CATHEDRALS[id].name; $('begin').hidden = false; $('panel').hidden = true;
-  world.enter(id); history.pushState({ in: 1 }, ''); tip('바닥을 누르면 걸어가고, 빛나는 십자가를 만지면 성가가 들립니다', 7000);
+  world.enter(id, LS.get('real', true)); $('view').textContent = LS.get('real', true) ? '3D로' : '사진으로'; history.pushState({ in: 1 }, ''); tip('바닥을 누르면 걸어가고, 십자가·성모상·봉헌초를 만지면 성가가 들립니다', 7000);
 }
 function leave() {
   rd.pause(); stopChoir(); wake?.release?.(); wake = null; document.body.classList.remove('in', 'blessed'); $('inside').hidden = $('driving').hidden = $('blessing').hidden = true; $('home').hidden = false; world.setReading(false); world.lobby(); draw();
 }
+$('view').onclick = () => { LS.set('real', !LS.get('real', true)); const re = LS.get('real', true); $('view').textContent = re ? '3D로' : '사진으로'; world.enter(place, re); setProg(); };
 $('leave').onclick = () => history.back(); addEventListener('popstate', () => { if (!$('inside').hidden) leave(); });
 const wide = matchMedia('(min-width:860px) and (min-aspect-ratio:1/1)');
 function panel(v) { $('panel').hidden = !v; $('begin').hidden = v; if (v) { openedAt = Date.now(); tip('', 1); world.setReading(true, wide.matches ? $('panel').clientWidth : 0, wide.matches ? 0 : $('panel').clientHeight * .9); $('scroll').focus({ preventScroll: true }); } else world.setReading(false); }
@@ -158,7 +160,7 @@ const duck = p => { try { yt?.setVolume?.(p ? 18 : 80); } catch { } if (pad) pad
 async function sing(k, label) {
   const s = songs[k]; if (!s) return; stopChoir(); const me = sing.n = (sing.n || 0) + 1; $('choir').hidden = false; $('cTitle').textContent = `${label} · ${s.title}`; $('cLink').href = 'https://www.youtube.com/watch?v=' + s.yt; $('cLink').textContent = '빈 소년 합창단 · 유튜브에서 듣기'; $('cBox').hidden = false; ctx();
   const fail = () => { if (me !== sing.n) return; try { yt?.destroy(); } catch { } yt = null; $('cBox').replaceChildren(); $('cBox').hidden = true; $('cTitle').textContent = '합창 영상을 열 수 없어 오르간 울림을 들려드립니다'; hum(); };
-  try { await loadYT(); if (me !== sing.n) return; const d = el('div'); $('cBox').replaceChildren(d); yt = new YT.Player(d, { host: 'https://www.youtube-nocookie.com', videoId: s.yt, playerVars: { autoplay: 1, playsinline: 1, rel: 0 }, events: { onReady: e => { e.target.setVolume(rd.playing ? 18 : 80); e.target.playVideo(); }, onError: fail } }); } catch { fail(); }
+  try { await loadYT(); if (me !== sing.n) return; const d = el('div'); $('cBox').replaceChildren(d); const slow = setTimeout(fail, 9000); yt = new YT.Player(d, { host: 'https://www.youtube-nocookie.com', videoId: s.yt, playerVars: { autoplay: 1, playsinline: 1, rel: 0 }, events: { onReady: e => { clearTimeout(slow); e.target.setVolume(rd.playing ? 18 : 80); e.target.playVideo(); }, onError: fail } }); } catch { fail(); }
 }
 function hum() {      // 합창을 틀 수 없을 때의 오르간 화음
   const c = ctx(), g = c.createGain(), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1300; g.gain.value = 0; g.gain.setTargetAtTime(rd.playing ? .03 : .1, c.currentTime, 1.2); f.connect(g).connect(c.destination);
@@ -168,6 +170,11 @@ function hum() {      // 합창을 틀 수 없을 때의 오르간 화음
 }
 function stopChoir() { sing.n = (sing.n || 0) + 1; try { yt?.destroy(); } catch { } yt = null; if (pad) { const p = pad; pad = null; p.gain.gain.cancelScheduledValues(0); p.gain.gain.setTargetAtTime(0, ac.currentTime, .4); setTimeout(() => p.os.forEach(o => { try { o.stop(); } catch { } }), 1800); } $('cBox').replaceChildren(); $('choir').hidden = true; }
 $('cClose').onclick = stopChoir;
+
+// ---------- 봉헌초: 기도 지향을 적어 초를 밝힌다 ----------
+function touch(k, label) { sing(k, label); if (k === 'candle' && $('panel').hidden) { const a = LS.get('prayers', []); $('prayers').replaceChildren(...a.slice(-5).reverse().map(p => el('li', '', `${p.d.slice(5).replace('-', '. ')}  ${p.t}`))); $('pray').value = ''; $('cdlg').showModal(); } }
+$('cCancel').onclick = () => $('cdlg').close();
+$('cform').onsubmit = e => { e.preventDefault(); const t = $('pray').value.trim(); if (t) LS.set('prayers', [...LS.get('prayers', []), { d: today(), t }]); $('cdlg').close(); world.light(); tip('초를 밝혔습니다. 주님께서 그 마음을 아십니다.', 6000); };
 
 // ---------- 운전 모드 ----------
 const step = d => { const i = items.findIndex(x => x.id === open?.id); return items[i + d]; };
@@ -182,6 +189,7 @@ $('dExit').onclick = () => { $('driving').hidden = true; if (dDone && heard) { d
   const want = new URLSearchParams(location.search).get('h'); choose(items.find(h => h.id === want) || items[0]);
   for (const [id, c] of Object.entries(CATHEDRALS)) { const b = el('button', '', c.name); b.append(el('small', '', c.place)); b.onclick = () => world ? world.portal(id) : toast('이 기기에서는 3D 성당을 열 수 없습니다.'); document.querySelector('.doors').append(b); }
   const av = LS.get('avatar', 0); AVATARS.forEach((a, i) => { const b = el('button', '', a.name); b.setAttribute('aria-pressed', i === av); b.onclick = () => { LS.set('avatar', i); world?.setAvatar(i); [...$('avatars').children].forEach((x, k) => x.setAttribute('aria-pressed', k === i)); }; $('avatars').append(b); });
-  try { world = createWorld($('world'), { avatar: av, images: Object.fromEntries(Object.entries(CATHEDRALS).map(([k, c]) => [k, c.img])), onPortal: enter, onTouch: sing }); } catch (e) { console.error(e); }
+  $('credits').innerHTML = '사진: 성 베드로 대성당 <a href="https://commons.wikimedia.org/wiki/File:Nave_of_Saint_Peter%27s_Basilica_towards_the_apse.jpg">Wilfredor</a>(CC0) · 사그라다 파밀리아 <a href="https://commons.wikimedia.org/wiki/File:Sagrada_Familia_inside_View_Benches.jpg">Bxalber</a>(<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ko">CC BY-SA 4.0</a>) · 밀라노 대성당 <a href="https://commons.wikimedia.org/wiki/File:Milano_-_Duomo_di_Milano_interno_-_Veduta_prospettica_della_Navata_Centrale_verso_il_Presbiterio.jpg">Angels1964</a>(<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ko">CC BY-SA 4.0</a>). 크기를 줄이고 잘라 썼습니다.';
+  try { world = createWorld($('world'), { avatar: av, images: Object.fromEntries(Object.entries(CATHEDRALS).map(([k, c]) => [k, c.img])), onPortal: enter, onTouch: touch }); } catch (e) { console.error(e); }
   if (/localhost|127\./.test(location.hostname)) window.__w = world; else navigator.serviceWorker?.register('sw.js').catch(() => {});
 })();

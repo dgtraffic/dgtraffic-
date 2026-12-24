@@ -38,6 +38,7 @@ body.in #world { position:fixed; height:100dvh; touch-action:none }
 footer { font-size:14px; color:var(--soft) } summary { cursor:pointer; min-height:44px } footer .row { margin:10px 0 } .check { display:block; padding:8px 0 } .check small { display:block } #credits { margin-top:14px } #credits a { color:inherit }
 
 #inside { position:fixed; inset:0; pointer-events:none; color:#fff } #inside button,#panel { pointer-events:auto }
+.bar #where { flex:1; text-align:center }
 .bar { position:absolute; inset:max(10px,env(safe-area-inset-top)) 12px auto; display:flex; justify-content:space-between; align-items:center; gap:8px; font-family:var(--serif); text-shadow:0 1px 8px #000; z-index:3 }
 .glass { background:#14121ccc; color:#fff; padding:0 14px; border-radius:6px; font:15px var(--sans) }
 #tip { position:absolute; top:74px; left:16px; right:16px; text-align:center; text-shadow:0 1px 8px #000,0 0 3px #000; font-size:16px; transition:opacity .8s }
@@ -65,5 +66,6 @@ body.blessed #panel { opacity:0; pointer-events:none } body.blessed #panel * { p
 dialog { border:0; border-radius:10px; padding:22px; margin:auto; width:min(620px,94vw); background:#faf7f1; color:var(--ink); max-height:94dvh } dialog::backdrop { background:#0b0a10b0 }
 form { display:grid; gap:14px } form label { display:grid; gap:4px; font-size:15px; flex:1 } form small { color:var(--soft) } textarea,input:not([type=checkbox]),select { width:100%; padding:10px; border:1px solid #a99c90; border-radius:6px; background:#fff; font-size:17px; min-height:46px } .end { justify-content:flex-end }
 @media (min-width:860px) and (min-aspect-ratio:1/1) { #panel { inset:0 0 0 auto; width:min(46vw,620px); height:auto; background:linear-gradient(90deg,#0c0a1200,#0c0a12d9 14%,#0c0a12ee) } #scroll { padding:90px 40px 20vh 80px } .controls { background:none } .bar { right:auto; gap:16px } }
-@media (max-width:420px) { .who>span { display:none } }
+@media (max-width:420px) { .who>span,.bar #where { display:none } .bar #leave { margin-right:auto } }
 @media (prefers-reduced-motion:reduce) { * { animation-duration:.01s !important; transition:none !important } }
+#prayers { list-style:none; padding:0; font:16px/1.7 var(--serif); color:var(--soft) } #cdlg::backdrop { background:#0b0a1070 }

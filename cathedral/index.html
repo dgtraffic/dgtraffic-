@@ -50,7 +50,7 @@
 </main>
 
 <div id="inside" hidden>
-  <div class="bar"><button id="leave" class="glass">나가기</button><span id="where"></span><button id="drive" class="glass">운전 모드</button></div>
+  <div class="bar"><button id="leave" class="glass">나가기</button><span id="where"></span><button id="view" class="glass"></button><button id="drive" class="glass">운전 모드</button></div>
   <p id="tip" role="status"></p>
   <button id="begin" class="primary">말씀 펼치기</button>
   <article id="panel" hidden>
@@ -88,6 +88,12 @@
   <h2>신부님 소개</h2>
   <label>성함<input id="pName" placeholder="홍길동 베드로 신부님"></label><label>소임<input id="pRole"></label><label>소개<textarea id="pIntro" rows="4"></textarea></label>
   <div class="row end"><button type="button" class="plain" id="pCancel">취소</button><button class="primary">저장</button></div>
+</form></dialog>
+<dialog id="cdlg"><form method="dialog" id="cform">
+  <h2>초를 봉헌합니다</h2>
+  <label>기도 지향 <small>이 기기에만 간직됩니다</small><input id="pray" maxlength="80" placeholder="누구를 위해, 무엇을 위해 기도할까요?"></label>
+  <ul id="prayers"></ul>
+  <div class="row end"><button type="button" class="plain" id="cCancel">돌아가기</button><button class="primary">초 밝히기</button></div>
 </form></dialog>
 <script type="module" src="js/app.js"></script>
 </body>

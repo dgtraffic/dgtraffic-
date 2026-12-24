@@ -6,5 +6,6 @@
 - **모두에게 올리기**: 설정에서 ‘발행자 모드’를 켜고 글의 ‘모두에게 올리기’를 누릅니다. 제목이 `[묵상]`인 GitHub 이슈가 만들어지면
   `.github/workflows/cathedral-publish.yml`이 음성으로 변환해 기본 브랜치의 `data/`, `audio/`에 추가합니다.
 - **신부님 소개**: `data/priests.json` · **성가**: `data/choir.json`(유튜브 영상 번호) · **성당 그림**: `img/`
+- 사진: Wikimedia Commons — 성 베드로 대성당(Wilfredor, CC0), 사그라다 파밀리아(Bxalber, CC BY-SA 4.0), 밀라노 대성당(Angels1964, CC BY-SA 4.0). 크기를 줄이고 잘라 사용
 - 음성: [Supertonic](https://huggingface.co/Supertone/supertonic-3) (OpenRAIL) · 3D: three.js (MIT)
 - 파일 구성을 바꾸면 `sw.js`의 `V`를 올리세요.

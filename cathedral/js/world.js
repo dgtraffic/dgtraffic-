@@ -6,6 +6,13 @@ export const CATHEDRALS = {
   sagrada: { name: '사그라다 파밀리아', place: '바르셀로나', tint: 0xfff0d8, fog: 0x5a5148, img: 'img/sagrada.webp' },
   milano:  { name: '밀라노 대성당', place: '밀라노', tint: 0xcfd8ff, fog: 0x1b2032, img: 'img/milano.webp' },
 };
+// 실제 사진을 성당 모양의 공간에 투영한다. vp: 소실점(왼쪽·위에서의 비율), f: 초점거리/사진 높이,
+// w: 신랑 반폭, spring·apex: 벽 끝과 천장 높이, d: 깊이 (모두 촬영 눈높이 대비)
+const PHOTO = {
+  peter:   { src: 'img/peter-photo.webp', vp: [.503, .706], f: .66, w: 8, spring: 13, apex: 21, d: 62, round: 1 },
+  sagrada: { src: 'img/sagrada-photo.webp', vp: [.494, .648], f: .66, w: 5.4, spring: 19, apex: 24, d: 44 },
+  milano:  { src: 'img/milano-photo.webp', vp: [.492, .655], f: .66, w: 6, spring: 17, apex: 25, d: 66 },
+};
 export const AVATARS = [
   { name: '형제', robe: 0x39506e, hair: 0x2a1f1a, size: 1 },
   { name: '자매', robe: 0x7a3b48, hair: 0x2a1f1a, size: .96, veil: 0xffffff },
@@ -257,6 +264,46 @@ function buildCathedral(id) {
   return { S, touch, flames, beams, floor, minZ: -L + 12.6, startZ: 2.2, walls: 4.9 };
 }
 
+const EYE = 2.25, SHOT = 7.6;      // 사진을 찍은 자리 = 처음 카메라가 서는 자리
+function buildPhoto(id) {
+  const P = PHOTO[id], S = new T.Scene(), touch = [], flames = [], gain = { value: 1 }, tint = CATHEDRALS[id].tint;
+  S.background = new T.Color(0x0a0808);
+  const tex = new T.TextureLoader().load(P.src, t => { ph.value = t.image.width / t.image.height; });
+  const ph = { value: 1 }; tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 8;
+  const m = new T.ShaderMaterial({
+    side: T.DoubleSide, uniforms: { map: { value: tex }, eye: { value: new T.Vector3(0, EYE, SHOT) }, vp: { value: new T.Vector2(...P.vp) }, f: { value: P.f }, asp: ph, gain },
+    vertexShader: 'varying vec3 w; void main(){ vec4 p = modelMatrix * vec4(position, 1.); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
+    fragmentShader: `uniform sampler2D map; uniform vec3 eye; uniform vec2 vp; uniform float f, asp, gain; varying vec3 w;
+      void main(){ vec3 d = w - eye; float z = max(-d.z, .001); vec2 u = vec2(vp.x + f * d.x / z / asp, 1. - vp.y + f * d.y / z);
+        vec2 o = max(max(-u, u - 1.), 0.); vec2 k = 1. - abs(mod(u, 2.) - 1.);
+        gl_FragColor = vec4(textureGrad(map, k, dFdx(u), dFdy(u)).rgb * gain * (1. - .92 * smoothstep(0., .13, max(o.x, o.y))), 1.);
+        #include <colorspace_fragment>
+      }` });
+  const w = P.w * EYE, h0 = P.spring * EYE, h1 = P.apex * EYE, zn = SHOT - .05, zf = SHOT - P.d * EYE, prof = [[-w, 0], [-w, h0]], n = 20;
+  for (let i = 1; i < n; i++) { const t = i / n * 2 - 1; prof.push([t * w, h0 + (h1 - h0) * (P.round ? Math.sqrt(1 - t * t) : (1 - Math.abs(t) ** 1.7) ** .8)]); }
+  prof.push([w, h0], [w, 0]);
+  const pos = [], ix = []; prof.concat([prof[0]]).forEach(([x, y], i) => { pos.push(x, y, zn, x, y, zf); if (i) { const a = i * 2 - 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } });
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(ix);
+  const room = new T.Mesh(g, m); room.frustumCulled = false; S.add(room, mesh(new T.PlaneGeometry(w * 2, h1), m, 0, h1 / 2, zf));
+  const floor = mesh(new T.PlaneGeometry(w * 2, zn - zf), new T.MeshBasicMaterial({ visible: false }), 0, 0, (zn + zf) / 2); floor.rotation.x = -Math.PI / 2; S.add(floor);
+  S.add(new T.HemisphereLight(0xfff0dc, 0x6b5038, 2)); const sun = new T.DirectionalLight(tint, 1.4); sun.position.set(3, 8, 6); S.add(sun);
+  const goldM = mat({ color: 0xd8a640, emissive: 0x3a2600 });
+  const add = (key, label, obj, x, z, hit, gy) => {
+    if (obj) { obj.position.set(x, 0, z); S.add(obj); }
+    const sh = mesh(new T.CircleGeometry(hit, 24), new T.MeshBasicMaterial({ map: glowTex, color: 0, transparent: true, opacity: .6, depthWrite: false }), x, .02, z); sh.rotation.x = -Math.PI / 2; if (obj) S.add(sh);
+    const h = mesh(new T.SphereGeometry(hit, 10, 8), new T.MeshBasicMaterial({ visible: false }), x, gy, z); h.userData = { key, label }; S.add(h);
+    const a = glow(0xffe2a0, hit * 2.6, .4); a.position.set(x, gy, z - .3); S.add(a); h.userData.aura = a; touch.push(h);
+  };
+  const PC = new T.Group(), pc = crucifix(true); pc.scale.setScalar(.42); pc.position.y = 2.35; PC.add(pc, mesh(cyl(.035, .035, 1.7, 8), goldM, 0, .95, 0), mesh(cyl(.08, .36, .16, 16), goldM, 0, .08, 0));
+  add('cross', '십자가', PC, -1.95, .4, .95, 2.3);
+  add('mary', '성모상', mary(), 2.7, -11, 1.5, 2.2);
+  const CS = new T.Group(); CS.add(mesh(cyl(.5, .5, .06, 24), goldM, 0, .92, 0), mesh(cyl(.05, .05, .9, 8), goldM, 0, .45, 0), mesh(cyl(.1, .4, .1, 16), goldM, 0, .05, 0));
+  add('candle', '봉헌초', CS, 1.95, .6, .9, 1.1);
+  add('organ', '제대', null, 0, zf * .8, 9, 9);
+  for (let i = 0; i < 9; i++) { const a = i * .785, R = i < 8 ? .37 : 0, x = 1.95 + Math.cos(a) * R, z = .6 + Math.sin(a) * R, h = .14 + (i * 7 % 5) * .03; S.add(mesh(cyl(.04, .04, h, 8), mat({ color: 0xfff6e0, emissive: 0x665030 }), x, .95 + h / 2, z)); const f = glow(0xffb850, .5); f.position.set(x, 1.03 + h, z); S.add(f); flames.push(f); }
+  return { S, touch, flames, beams: [], floor, minZ: -9, startZ: 1.9, walls: 1.5, photo: 1, gain };
+}
+
 function buildLobby(imgs) {
   const S = new T.Scene(), touch = [], spin = [];
   S.background = canvasTex(8, 512, (g, w, h) => { const q = g.createLinearGradient(0, 0, 0, h); [['0', '#0b1030'], ['.4', '#2a2f63'], ['.62', '#8a6a95'], ['.76', '#f0b48c'], ['1', '#fbe3bd']].forEach(a => q.addColorStop(+a[0], a[1])); g.fillStyle = q; g.fillRect(0, 0, w, h); });
@@ -283,14 +330,14 @@ export function createWorld(canvas, cb) {
   R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.05;
   const cam = new T.PerspectiveCamera(55, 1, .1, 220), clock = { t: performance.now(), elapsedTime: 0, getDelta() { const n = performance.now(), d = (n - this.t) / 1000; this.t = n; this.elapsedTime += Math.min(d, .1); return d; } }, ray = new T.Raycaster(), keys = {};
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let cur, mode = 'lobby', av, target = null, onArrive = null, yaw = 0, pitch = 0, reading = false, progress = 0, bless = 0, blessOn = false, blessFx = null, walk = 0, lift = 0, running = true, inset = [0, 0];
+  let cur, mode = 'lobby', av, target = null, onArrive = null, yaw = 0, pitch = 0, reading = false, progress = 0, bless = 0, blessOn = false, blessFx = null, walk = 0, lift = 0, running = true, inset = [0, 0], fov = 50, wide = false, lit = 0;
   const cache = {};
 
   function setAvatar(i) { const old = av; av = makeAvatar(AVATARS[i] || AVATARS[0]); if (old) { av.position.copy(old.position); av.rotation.copy(old.rotation); old.parent?.remove(old); } cur?.S.add(av); }
   function resize() {
-    const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
+    const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return; wide = w > h;
     R.setPixelRatio(Math.min(devicePixelRatio, 2)); R.setSize(w, h, false); cam.aspect = w / h;
-    cam.fov = mode === 'lobby' ? 50 : (w < h ? 68 : 55); 
+    fov = cam.fov = mode === 'lobby' ? 50 : w < h ? 68 : cur?.photo ? Math.min(46, 2 * Math.atan(.6 * h / w) * 57.3 + 4) : 55; 
     const i = mode !== 'lobby' && reading ? inset : [0, 0];
     if (i[0] || i[1]) cam.setViewOffset(w, h, i[0] / 2, i[1] / 2, w, h); else cam.clearViewOffset();
     cam.updateProjectionMatrix();
@@ -301,15 +348,16 @@ export function createWorld(canvas, cb) {
     av.rotation.y = 0; av.position.set(0, 0, m === 'lobby' ? 3.4 : cur.startZ); resize(); place(1);
   }
   const lobby = () => go(cache.lobby ||= buildLobby(cb.images), 'lobby');
-  const enter = id => go(cache[id] ||= buildCathedral(id), id);
+  const enter = (id, real = true) => go(real ? cache['p' + id] ||= buildPhoto(id) : cache[id] ||= buildCathedral(id), id);
 
   function place(k) {
     const p = av.position, want = new T.Vector3(), look = new T.Vector3();
     if (mode === 'lobby') { const d = Math.max(9.4, 5.7 / cam.aspect / Math.tan(.436) - 2); want.set(p.x * .2, 2.7, Math.max(9.2, d)); look.set(p.x * .15, 2.15, -3); }
     else {
-      const a = yaw, d = 5.4; want.set(p.x + Math.sin(a) * d, 3.1 + pitch * 1.4, Math.min(7.6, p.z + Math.cos(a) * d));
+      if (cur.photo) yaw = T.MathUtils.clamp(yaw, -.45, .45);
+      const a = yaw, d = 5.4; want.set(p.x + Math.sin(a) * d, (cur.photo ? EYE : 3.1) + pitch * 1.4, Math.min(7.6, p.z + Math.cos(a) * d));
       want.x = T.MathUtils.clamp(want.x, -5.1, 5.1);
-      look.set(p.x - Math.sin(a) * 10, 3.1 - pitch * 7 + lift * 2.4, p.z - Math.cos(a) * 10);
+      look.set(p.x - Math.sin(a) * 10, (cur.photo ? (wide ? EYE + .35 : 3.4) : 3.1) - pitch * 7 + lift * 2.4, p.z - Math.cos(a) * 10);
     }
     cam.position.lerp(want, k); place.l = place.l && k < 1 ? place.l.lerp(look, k) : look; cam.lookAt(place.l);
   }
@@ -354,8 +402,8 @@ export function createWorld(canvas, cb) {
       if (f || r) { target = null; yaw -= r * dt * 1.3; p.x -= Math.sin(yaw) * f * dt * 4; p.z -= Math.cos(yaw) * f * dt * 4; av.rotation.y = yaw + (f < 0 ? Math.PI : 0); mv = Math.abs(f); }
     }
     if (reading && !target) {               // 말씀을 읽어 갈수록 제대에 가까워진다
-      const z = T.MathUtils.lerp(cur.startZ - 5, cur.minZ, progress), g = z - p.z; yaw *= 1 - dt; pitch *= 1 - dt;
-      if (Math.abs(g) > .05) { const s = T.MathUtils.clamp(g * .6, -3.2, 3.2); p.z += s * dt; mv = Math.min(1, Math.abs(s) / 1.5); av.rotation.y = g < 0 ? 0 : av.rotation.y; } p.x *= 1 - dt;
+      const z = T.MathUtils.lerp(cur.startZ - (cur.photo ? 0 : 5), cur.minZ, progress), g = z - p.z; yaw *= 1 - dt; pitch *= 1 - dt;
+      if (Math.abs(g) > .05) { const s = T.MathUtils.clamp(g * .6, -5, 5); p.z += s * dt; mv = Math.min(1, Math.abs(s) / 1.5); av.rotation.y = g < 0 ? 0 : av.rotation.y; } p.x *= 1 - dt; av.rotation.y *= 1 - Math.min(1, dt * 2);
     }
     if (target) {
       const dx = target.x - p.x, dz = target.z - p.z, d = Math.hypot(dx, dz), st = Math.min(d, dt * (mode === 'lobby' ? 5 : Math.max(4.5, d * .7)));
@@ -367,13 +415,14 @@ export function createWorld(canvas, cb) {
     if (blessFx) {
       blessFx.position.set(p.x, 0, p.z - 3.2);
       for (const b of blessFx.children) if (b.userData.o) b.material.opacity = b.userData.o * bless * (still ? 1 : .8 + .2 * Math.sin(t * .8 + b.rotation.z * 30));
-      const d = blessFx.userData.dust; d.material.opacity = bless; blessFx.userData.orb.material.opacity = bless * .95;
+      const d = blessFx.userData.dust; d.material.opacity = bless; blessFx.userData.orb.material.opacity = bless * (cur.photo ? .6 : .95);
       if (!still) { const a = d.geometry.attributes.position; for (let i = 0; i < a.count; i++) { let y = a.getY(i) - dt * (.35 + (i % 7) * .08); if (y < 0) y = 13; a.setY(i, y); a.setX(i, a.getX(i) + Math.sin(t + i) * dt * .12); } a.needsUpdate = true; }
     }
-    R.toneMappingExposure = 1.05 + bless * .2;
+    R.toneMappingExposure = 1.05 + bless * .2; if (cur.gain) cur.gain.value = 1 - bless * .3;
     lift += (bless * 1.2 - lift) * dt * 1.2;
     if (!still) { cur.flames.forEach((f, i) => f.scale.setScalar(.45 + Math.sin(t * 9 + i * 2.1) * .06 + Math.sin(t * 23 + i) * .04)); cur.beams.forEach((b, i) => b.material.opacity = .17 + Math.sin(t * .5 + i) * .05); }
     cur.touch.forEach((h, i) => h.userData.aura.material.opacity = .32 + (still ? 0 : Math.sin(t * 1.6 + i) * .14));
+    if (cur.photo) { const k = fov * (1 - .3 * T.MathUtils.clamp((cur.startZ - p.z) / (cur.startZ - cur.minZ), 0, 1)); cam.fov += (k - cam.fov) * Math.min(1, dt * 2); cam.updateProjectionMatrix(); }   // 다가갈수록 제대로 시선이 모인다
     place(1 - Math.exp(-dt * 3.2)); R.render(cur.S, cam);
   }
   new ResizeObserver(resize).observe(canvas);
@@ -381,6 +430,7 @@ export function createWorld(canvas, cb) {
   setAvatar(cb.avatar || 0); lobby(); frame();
   return {
     lobby, enter, portal, setAvatar, setProgress: v => { progress = v; }, setReading: (v, r = 0, b = 0) => { reading = v; inset = [r, b]; if (v) target = null; resize(); }, bless: startBless, unbless: () => { blessOn = false; },
+    light: () => { const n = lit++, a = n * 2.4, R = .16 + (n % 3) * .06, C = cur.photo ? [1.95, .95, .6] : [2.6, .9, -1.35], x = C[0] + Math.cos(a) * R, z = C[2] + Math.sin(a) * R; cur.S.add(mesh(cyl(.045, .045, .3, 8), mat({ color: 0xffe9e0, emissive: 0x7a4030 }), x, C[1] + .15, z)); const f = glow(0xffa040, .6); f.position.set(x, C[1] + .4, z); cur.S.add(f); cur.flames.push(f); },
     debug: { cam, R, get av() { return av; }, get cur() { return cur; } },
   };
 }
