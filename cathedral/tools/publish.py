@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""묵상 글을 모두가 보는 목록에 올리고, 낮고 차분한 남성 목소리로 녹음한다.
+
+사용법:  python publish.py 글.txt          (직접 실행)
+         python publish.py --event 이벤트.json   (GitHub 이슈에서 자동 실행)
+
+글 형식:  제목: ... / 날짜: 2026-12-24 / 신부님: 1  (빈 줄)  본문
+"""
+import hashlib, json, re, subprocess, sys, tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA, AUDIO = ROOT / "data", ROOT / "audio"
+KEEP_AUDIO = 200          # 녹음은 최근 200편만 보관(저장 공간 제한). 글은 지우지 않는다.
+VOICE, SPEED, STEPS = "M5", 0.88, 10
+
+SENT = re.compile(r"[^.!?…]+[.!?…]+[\"”’')\]]*\s*|[^.!?…]+$")
+
+
+def parse(text, fallback_title=""):
+    text = text.replace("\r", "").strip()
+    meta, lines = {}, text.split("\n")
+    while lines:
+        m = re.match(r"^\s*(제목|날짜|신부님)\s*[::]\s*(.*)$", lines[0])
+        if not m:
+            break
+        meta[m[1]] = m[2].strip()
+        lines.pop(0)
+    title = meta.get("제목") or fallback_title
+    paras = [" ".join(p.split()) for p in re.split(r"\n\s*\n|\n", "\n".join(lines)) if p.strip()]
+    if not title and paras:
+        title = paras.pop(0)
+    date = meta.get("날짜", "")
+    try:
+        date = datetime.strptime(date, "%Y-%m-%d").strftime("%Y-%m-%d")
+    except ValueError:
+        date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    priest = meta.get("신부님", "1")
+    if not title or not paras:
+        sys.exit("제목과 본문이 필요합니다.")
+    return {"title": title[:120], "date": date, "priest": priest if priest in ("1", "2") else "1",
+            "paras": [[s.strip() for s in SENT.findall(p) if s.strip()] for p in paras]}
+
+
+# ---------- 읽기용 글 다듬기 ----------
+D = "영일이삼사오육칠팔구"
+N1 = ["", "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉"]
+N10 = ["", "열", "스물", "서른", "마흔", "쉰", "예순", "일흔", "여든", "아흔"]
+
+
+def sino(n):
+    if n == 0:
+        return "영"
+    out = ""
+    for unit, name in ((10**8, "억"), (10**4, "만")):
+        if n >= unit:
+            q = n // unit
+            out += ("" if q == 1 else sino(q)) + name
+            n %= unit
+    for unit, name in ((1000, "천"), (100, "백"), (10, "십")):
+        q, n = divmod(n, unit)
+        if q:
+            out += ("" if q == 1 else D[q]) + name
+    return out + (D[n] if n else "")
+
+
+def spoken(s):
+    s = re.sub(r"\([A-Za-z ,.'-]+\)", "", s)           # (Ecclesia) 같은 원어 표기
+    s = re.sub(r"[†✝*#_•]", " ", s)
+    s = re.sub(r"(\d+)\s*,\s*(\d+)\s*[-–]\s*(\d+)", lambda m: f"{sino(int(m[1]))}장 {sino(int(m[2]))}절에서 {sino(int(m[3]))}절", s)
+    s = re.sub(r"(?<=\d),(?=\d{3})", "", s)
+
+    def num(m):
+        n, unit = int(m[1]), m[2]
+        if unit and n < 100:
+            w = "스무" if n == 20 else N10[n // 10] + N1[n % 10]
+            return w + " " + unit
+        return sino(n) + (unit or "")
+    s = re.sub(r"(\d+)\s*(명|사람|분(?!의)|살|시간|시(?!대)|개(?!월|년)|번째|마리|가지)?", num, s)
+    s = re.sub(r"[“”‘’\"'「」『』]", "", s)
+    return " ".join(s.split())
+
+
+def record(h, out):
+    import numpy as np
+    from scipy.signal import fftconvolve
+    from supertonic import TTS
+    tts = TTS(auto_download=True)
+    sr = int(getattr(tts, "sample_rate", 44100))
+    style = tts.get_voice_style(voice_name=VOICE)
+    buf, marks, t = [], [], 0.0
+
+    def add(x):
+        nonlocal t
+        buf.append(x.astype(np.float32)); t += len(x) / sr
+
+    def say(text):
+        w, d = tts.synthesize(text, voice_style=style, lang="ko", speed=SPEED, total_steps=STEPS)
+        w = np.asarray(w).squeeze()[: int(float(np.ravel(d)[0]) * sr)]
+        loud = np.flatnonzero(np.abs(w) > 0.01)          # 앞뒤 무음 정리
+        add(w[max(0, loud[0] - 1500): loud[-1] + 3000] if len(loud) else w)
+
+    pause = lambda s: add(np.zeros(int(s * sr)))
+    pause(0.4); say(spoken(h["title"]) + "."); pause(1.4)
+    for para in h["paras"]:
+        row = []
+        for s in para:
+            row.append(round(t, 2))
+            if (sp := spoken(s)) and re.search(r"\w", sp):
+                say(sp)
+            pause(0.55)
+        marks.append(row)
+        pause(0.9)
+    dry = np.concatenate(buf + [np.zeros(int(2.5 * sr), np.float32)])
+    # 석조 성당의 잔향: 부드럽게 어두워지는 2.6초 울림
+    rng = np.random.default_rng(7)
+    n = int(2.6 * sr)
+    ir = rng.standard_normal(n) * np.exp(-6.2 * np.arange(n) / n)
+    ir = np.convolve(ir, np.ones(14) / 14, "same")
+    ir = np.concatenate([np.zeros(int(0.028 * sr)), ir]); ir /= np.sqrt((ir**2).sum())
+    wet = fftconvolve(dry, ir)[: len(dry)]
+    mix = dry + 0.16 * wet
+    mix = mix / np.abs(mix).max() * 0.92
+    with tempfile.NamedTemporaryFile(suffix=".pcm") as f:
+        f.write((mix * 32767).astype("<i2").tobytes()); f.flush()
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ar", str(sr), "-ac", "1", "-i", f.name,
+                        "-af", "highpass=f=55,bass=g=2.5:f=140,treble=g=-2:f=6500,loudnorm=I=-17:TP=-1.5",
+                        "-ar", "32000", "-c:a", "aac", "-b:a", "48k", "-movflags", "+faststart", str(out)], check=True)
+    return marks, round(len(mix) / sr, 1)
+
+
+def main():
+    a = sys.argv[1:]
+    if a[:1] == ["--event"]:
+        issue = json.loads(Path(a[1]).read_text("utf-8"))["issue"]
+        h = parse(issue["body"] or "", re.sub(r"^\[묵상\]\s*", "", issue["title"]))
+    else:
+        h = parse(Path(a[0]).read_text("utf-8"))
+    hid = h["date"] + "-" + hashlib.sha1((h["date"] + h["title"]).encode()).hexdigest()[:6]
+    AUDIO.mkdir(exist_ok=True)
+    marks, secs = record(h, AUDIO / f"{hid}.m4a")
+    h = {"id": hid, **h, "audio": f"audio/{hid}.m4a", "secs": secs, "marks": marks}
+    (DATA / "homilies" / f"{hid}.json").write_text(json.dumps(h, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    p = DATA / "list.json"
+    items = [x for x in (json.loads(p.read_text("utf-8")) if p.exists() else []) if x["id"] != hid]
+    items.append({"id": hid, "date": h["date"], "title": h["title"], "priest": h["priest"], "secs": secs,
+                  "excerpt": " ".join(h["paras"][0])[:90]})
+    items.sort(key=lambda x: x["date"], reverse=True)
+    p.write_text(json.dumps(items, ensure_ascii=False, indent=1), "utf-8")
+    for old in items[KEEP_AUDIO:]:
+        (AUDIO / f"{old['id']}.m4a").unlink(missing_ok=True)
+    print(f"{h['title']} · {secs / 60:.1f}분 · {hid}")
+
+
+if __name__ == "__main__":
+    main()

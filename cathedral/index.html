@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>말씀의 성당</title>
+<meta name="description" content="세 성당 가운데 한 곳에 들어가 매일의 말씀을 읽고 듣는 묵상 공간">
+<meta property="og:title" content="말씀의 성당"><meta property="og:description" content="아름다운 성당 안에서 오늘의 말씀을 읽고 들어 보세요.">
+<meta property="og:image" content="https://dgtraffic.github.io/dgtraffic-/cathedral/icons/icon-512.png">
+<meta name="theme-color" content="#10142f"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="말씀의 성당">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="world" aria-label="성당 3D 공간"></canvas>
+
+<main id="home">
+  <section class="hero">
+    <header><h1>말씀의 성당</h1><p id="chosen"></p></header>
+    <nav class="doors" aria-label="들어갈 성당"></nav>
+    <div class="who"><span>나의 아바타</span><div id="avatars" role="group" aria-label="아바타 고르기"></div></div>
+  </section>
+
+  <div class="stone">
+    <section id="write" class="write">
+      <button class="primary" id="openWrite">오늘의 말씀 넣기</button>
+      <button class="plain" id="install" hidden>앱으로 설치</button>
+      <button class="plain" id="shareApp">앱 공유</button>
+    </section>
+    <section aria-labelledby="hList">
+      <h2 id="hList">묵상 말씀</h2>
+      <input id="find" type="search" placeholder="제목이나 내용으로 찾기" aria-label="말씀 찾기" hidden>
+      <div id="list"></div>
+    </section>
+    <section aria-labelledby="hPriests">
+      <h2 id="hPriests">글을 보내 주시는 신부님</h2>
+      <div id="priests"></div>
+    </section>
+    <footer>
+      <details><summary>설정과 백업</summary>
+        <p>직접 넣은 말씀은 이 기기에 저장됩니다. 기기를 바꾸거나 브라우저 기록을 지우기 전에 백업해 두세요.</p>
+        <div class="row"><button class="plain" id="export">백업 파일 저장</button><button class="plain" id="import">백업 불러오기</button><input id="file" type="file" accept="application/json,.json" hidden></div>
+        <label class="check"><input type="checkbox" id="pub"> 발행자 모드 <small>내가 넣은 말씀을 모두의 목록에 올립니다 (저장소 주인만 가능)</small></label>
+      </details>
+      <p id="credits"></p>
+    </footer>
+  </div>
+</main>
+
+<div id="inside" hidden>
+  <div class="bar"><button id="leave" class="glass">나가기</button><span id="where"></span><button id="drive" class="glass">운전 모드</button></div>
+  <p id="tip" role="status"></p>
+  <button id="begin" class="primary">말씀 펼치기</button>
+  <article id="panel" hidden>
+    <div id="scroll" tabindex="0"><p class="meta" id="hMeta"></p><h2 id="hTitle"></h2><div id="body"></div><p class="fin">끝까지 함께하셨습니다</p></div>
+    <div class="controls">
+      <button id="fold" class="glass">접기</button>
+      <button id="prev" class="round" aria-label="앞 문장">‹</button><button id="play" class="round big" aria-label="듣기"></button><button id="next" class="round" aria-label="다음 문장">›</button>
+      <button id="rate" class="glass" aria-label="읽는 속도">1.0배</button>
+      <button id="better" class="line" hidden></button>
+    </div>
+  </article>
+  <div id="blessing" aria-live="polite" hidden>
+    <p>주님께서 그대에게 복을 내리시고<br>그대를 지켜 주시리라.</p><p>주님께서 그대에게 당신 얼굴을 비추시고<br>그대에게 은혜를 베푸시리라.</p><p>주님께서 그대에게 당신 얼굴을 들어 보이시고<br>그대에게 평화를 베푸시리라.</p>
+    <cite>민수 6,24-26</cite><button class="primary" id="amen">아멘</button>
+  </div>
+</div>
+
+<div id="driving" hidden>
+  <p id="dMeta"></p><h2 id="dTitle"></h2>
+  <button id="dPlay" aria-label="듣기"></button>
+  <div class="row"><button id="dPrev">앞 말씀</button><button id="dNext">다음 말씀</button></div>
+  <button id="dExit" class="plain">운전 모드 끝내기</button>
+</div>
+
+<aside id="choir" hidden aria-label="성가"><div class="ch"><span id="cTitle"></span><button id="cClose" aria-label="성가 끄기">✕</button></div><div id="cBox"></div><a id="cLink" target="_blank" rel="noopener">유튜브에서 듣기</a></aside>
+<div id="toast" role="status"></div>
+
+<dialog id="dlg"><form method="dialog" id="form">
+  <h2 id="dlgT">오늘의 말씀 넣기</h2>
+  <label>받은 글을 그대로 붙여 넣으세요 <small>첫 줄이 제목이 됩니다</small><textarea id="text" rows="11" required placeholder="주님 성탄 대축일 밤미사&#10;&#10;교우 여러분…"></textarea></label>
+  <div class="row"><label>날짜<input type="date" id="date" required></label><label>신부님<select id="priest"></select></label></div>
+  <div class="row end"><button type="button" class="plain" id="cancel">취소</button><button class="primary" id="save">목록에 넣기</button></div>
+</form></dialog>
+<dialog id="pdlg"><form method="dialog" id="pform">
+  <h2>신부님 소개</h2>
+  <label>성함<input id="pName" placeholder="홍길동 베드로 신부님"></label><label>소임<input id="pRole"></label><label>소개<textarea id="pIntro" rows="4"></textarea></label>
+  <div class="row end"><button type="button" class="plain" id="pCancel">취소</button><button class="primary">저장</button></div>
+</form></dialog>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
