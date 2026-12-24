@@ -35,6 +35,11 @@ jobs:
           trim() { printf %s "$1" | tr -d '\r\n' | sed 's/^ *//; s/ *$//'; }
           PW=$(trim "$PW"); ALIAS=$(trim "$ALIAS")
           if [ -n "$PW" ]; then echo "::add-mask::$PW"; fi
+          # 파일 내용 대신 파일 이름을 붙여넣은 경우
+          NAMED=; for V in "KEYSTORE_BASE64|$(trim "$KEY")" "STORE_PASSWORD|$PW"; do
+            case "${V#*|}" in EB_*|*.txt) NAMED=1; echo "::error::EB_${V%%|*} 에 파일 이름이 들어 있습니다. txt 파일을 열어 그 안의 글자를 복사해 넣으세요";; esac
+          done
+          if [ -n "$NAMED" ]; then exit 1; fi
           if [ -n "$KEY" ] && [ -n "$PW" ]; then
             # 값은 출력하지 않고 글자 수만 알려 준다
             B64=$(printf %s "$KEY" | tr -d '[:space:]'); ODD=$(printf %s "$B64" | tr -d 'A-Za-z0-9+/=')
