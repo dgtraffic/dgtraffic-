@@ -34,6 +34,8 @@ jobs:
           # 휴대폰에서 붙여넣을 때 섞이는 줄바꿈과 빈칸 제거
           trim() { printf %s "$1" | tr -d '\r\n' | sed 's/^ *//; s/ *$//'; }
           PW=$(trim "$PW"); ALIAS=$(trim "$ALIAS")
+          # '비밀값 복사' 화면의 글자가 통째로 들어온 경우 그 안의 값만 골라 쓴다
+          case "$PW" in *'<textarea id="t2"'*) PW=$(printf %s "$PW" | sed 's/.*<textarea id="t2"[^>]*>//; s/<.*//');; esac
           if [ -n "$PW" ]; then echo "::add-mask::$PW"; fi
           # 파일 내용 대신 파일 이름을 붙여넣은 경우
           NAMED=; for V in "KEYSTORE_BASE64|$(trim "$KEY")" "STORE_PASSWORD|$PW"; do
@@ -42,7 +44,9 @@ jobs:
           if [ -n "$NAMED" ]; then exit 1; fi
           if [ -n "$KEY" ] && [ -n "$PW" ]; then
             # 값은 출력하지 않고 글자 수만 알려 준다
-            B64=$(printf %s "$KEY" | tr -d '[:space:]'); ODD=$(printf %s "$B64" | tr -d 'A-Za-z0-9+/=')
+            B64=$(printf %s "$KEY" | tr -d '[:space:]')
+            RUN=$(printf %s "$B64" | grep -oE '[A-Za-z0-9+/]{2000,}={0,2}' | head -1 || true); B64="${RUN:-$B64}"
+            ODD=$(printf %s "$B64" | tr -d 'A-Za-z0-9+/=')
             INFO="들어온 글자 수 ${#B64}, 쓸 수 없는 글자 ${#ODD}개"
             if [ -n "$ODD" ] || ! printf %s "$B64" | base64 -d > "$F" 2>/dev/null; then
               echo "::error::EB_KEYSTORE_BASE64 값이 잘렸거나 다른 글자가 섞였습니다 ($INFO). txt 파일 전체를 다시 복사해 넣으세요"; exit 1
