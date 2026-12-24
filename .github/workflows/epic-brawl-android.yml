@@ -31,8 +31,23 @@ jobs:
           ALIAS: ${{ secrets.EB_KEY_ALIAS }}
         run: |
           F="$RUNNER_TEMP/upload.jks"
+          # 휴대폰에서 붙여넣을 때 섞이는 줄바꿈과 빈칸 제거
+          trim() { printf %s "$1" | tr -d '\r\n' | sed 's/^ *//; s/ *$//'; }
+          PW=$(trim "$PW"); ALIAS=$(trim "$ALIAS")
+          if [ -n "$PW" ]; then echo "::add-mask::$PW"; fi
           if [ -n "$KEY" ] && [ -n "$PW" ]; then
-            printf %s "$KEY" | base64 -di > "$F"
+            # 값은 출력하지 않고 글자 수만 알려 준다
+            B64=$(printf %s "$KEY" | tr -d '[:space:]'); ODD=$(printf %s "$B64" | tr -d 'A-Za-z0-9+/=')
+            INFO="들어온 글자 수 ${#B64}, 쓸 수 없는 글자 ${#ODD}개"
+            if [ -n "$ODD" ] || ! printf %s "$B64" | base64 -d > "$F" 2>/dev/null; then
+              echo "::error::EB_KEYSTORE_BASE64 값이 잘렸거나 다른 글자가 섞였습니다 ($INFO). txt 파일 전체를 다시 복사해 넣으세요"; exit 1
+            fi
+            # 키 파일 앞머리에 적힌 길이와 실제 크기를 비교해 뒷부분이 잘렸는지 확인
+            set -- $(od -An -tu1 -N4 "$F")
+            if [ "${1:-0} ${2:-0}" != "48 130" ] || [ $((${3:-0} * 256 + ${4:-0} + 4)) != "$(wc -c < "$F" | tr -d ' ')" ]; then
+              echo "::error::EB_KEYSTORE_BASE64 값이 키 파일 전체가 아닙니다 ($INFO). txt 파일 전체를 다시 복사해 넣으세요"; exit 1
+            fi
+            echo "키 파일 읽기 완료 ($INFO)"
             ALIAS="${ALIAS:-upload}"
             echo "EB_REAL_KEY=1" >> "$GITHUB_ENV"
           elif [ -n "$KEY$PW" ]; then
