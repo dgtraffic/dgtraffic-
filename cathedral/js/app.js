@@ -1,0 +1,195 @@
+import { createWorld, CATHEDRALS, AVATARS } from './world.js';
+import { Reader, loadNeural, neuralReady } from './voice.js';
+
+const REPO = 'dgtraffic/dgtraffic-', $ = id => document.getElementById(id);
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+const LS = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('ms.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('ms.' + k, JSON.stringify(v)); } catch { } } };
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const toast = (m, ms = 3800) => { $('toast').textContent = m; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), ms); };
+
+// ---------- 저장소: 직접 넣은 말씀은 IndexedDB에 보관하고 지우는 기능을 두지 않는다 ----------
+const db = new Promise((ok, no) => { const r = indexedDB.open('malsseum', 1); r.onupgradeneeded = () => r.result.createObjectStore('h', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const store = async (m, f) => { const t = (await db).transaction('h', m), r = f(t.objectStore('h')); return new Promise((ok, no) => { t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => no(t.error); }); };
+const allLocal = () => store('readonly', s => s.getAll()).catch(() => []);
+const putLocal = (...hs) => store('readwrite', s => { hs.forEach(h => s.put(h)); });
+
+const split = p => (p.match(/[^.!?…]+[.!?…]+["”’')\]]*\s*|[^.!?…]+$/g) || [p]).map(s => s.trim()).filter(Boolean);
+function parse(text) {
+  const ps = text.replace(/\r/g, '').split(/\n\s*\n|\n/).map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const title = ps.length > 1 && ps[0].length <= 60 ? ps.shift() : (ps[0] || '').slice(0, 24) + '…';
+  return { title, paras: ps.map(split) };
+}
+const json = u => fetch(u).then(r => { if (!r.ok) throw Error(r.status); return r.json(); });
+
+let items = [], priests = [], chosen = null, open = null, world, place = null, wake = null, dDone = false, openedAt = 0;
+const done = new Set(LS.get('done', []));
+const key = h => h.date + '|' + h.title;
+
+async function load() {
+  const [pub, loc, pr] = await Promise.all([json('data/list.json').catch(() => []), allLocal(), json('data/priests.json').catch(() => [])]);
+  const seen = new Set(pub.map(key)), edits = LS.get('priests', {});
+  items = [...pub, ...loc.filter(h => !seen.has(key(h))).map(h => ({ ...h, local: true, excerpt: h.paras.flat().join(' ').slice(0, 90) }))].sort((a, b) => b.date.localeCompare(a.date) || (b.at || 0) - (a.at || 0));
+  priests = pr.map(p => ({ ...p, ...edits[p.id] }));
+}
+const pname = id => priests.find(p => p.id === String(id))?.name || '';
+
+function choose(h) { chosen = h; $('chosen').textContent = h ? `${h.title}` : '말씀을 넣고 성당으로 들어가 보세요'; }
+function draw() {
+  const box = $('list'), q = $('find').value.trim(); box.replaceChildren(); $('find').hidden = items.length < 8;
+  let month = ''; const shown = items.filter(h => !q || (h.title + h.excerpt + (h.paras ? h.paras.flat().join(' ') : '')).includes(q));
+  for (const h of shown) {
+    const [y, m, d] = h.date.split('-'); if (month !== y + m) { month = y + m; box.append(el('p', 'month', `${y}년 ${+m}월`)); }
+    const r = el('div', 'item' + (done.has(h.id) ? ' done' : '')), D = el('div', 'd', +d); D.append(el('small', '', new Date(h.date + 'T00:00').toLocaleDateString('ko-KR', { weekday: 'long' })));
+    const t = el('h3'), b = el('button', '', h.title); b.onclick = () => { choose(h); scrollTo({ top: 0, behavior: 'smooth' }); toast('들어갈 성당을 골라 주세요'); }; t.append(b);
+    const M = el('div', 'm'); if (pname(h.priest)) M.append(el('span', '', pname(h.priest))); if (h.secs) M.append(el('span', '', `듣기 ${Math.round(h.secs / 60)}분`)); if (done.has(h.id)) M.append(el('span', '', '✝ 묵상함'));
+    const act = (x, f) => { const e = el('button', '', x); e.onclick = f; M.append(e); };
+    act('공유', () => shareItem(h)); if (h.local) { act('고치기', () => write(h)); if (LS.get('pub', false)) act('모두에게 올리기', () => publish(h)); }
+    r.append(D, t, el('p', '', h.excerpt), M); box.append(r);
+  }
+  if (!shown.length) box.append(el('p', '', q ? '찾는 말씀이 없습니다.' : '아직 말씀이 없습니다. ‘오늘의 말씀 넣기’로 첫 글을 넣어 주세요.'));
+  $('priests').replaceChildren(...priests.map((p, i) => {
+    const e = el('div', 'priest'), b = el('button', '', p.name ? '고치기' : '소개 적기'); b.onclick = () => editPriest(p);
+    e.append(el('i', '', '✝'), el('h3', '', p.name || `신부님 ${i + 1}`), el('small', '', p.role), ...(p.intro ? [el('p', '', p.intro)] : []), b); return e;
+  }));
+}
+
+// ---------- 말씀 넣기 ----------
+let editing = null;
+function write(h) {
+  editing = h || null; $('dlgT').textContent = h ? '말씀 고치기' : '오늘의 말씀 넣기'; $('text').value = h ? h.title + '\n\n' + h.paras.map(p => p.join(' ')).join('\n\n') : ''; $('date').value = h?.date || today();
+  $('priest').replaceChildren(...priests.map((p, i) => new Option(p.name || `신부님 ${i + 1}`, p.id))); $('priest').value = h?.priest || LS.get('lastPriest', '1'); $('dlg').showModal();
+}
+$('openWrite').onclick = () => write(); $('cancel').onclick = () => $('dlg').close();
+$('form').onsubmit = async e => {
+  e.preventDefault(); const p = parse($('text').value); if (!p.paras.length) return toast('본문을 넣어 주세요.');
+  const h = { ...p, id: editing?.id || 'my-' + Date.now(), at: editing?.at || Date.now(), date: $('date').value, priest: $('priest').value };
+  try { await putLocal(h); } catch { return toast('이 브라우저에 저장하지 못했습니다. 비공개 창이 아닌지 확인해 주세요.'); }
+  navigator.storage?.persist?.(); LS.set('lastPriest', h.priest); $('dlg').close(); await load(); draw(); choose(items.find(x => x.id === h.id) || items[0]); toast('목록에 넣었습니다. 성당을 골라 들어가세요.'); scrollTo({ top: 0, behavior: 'smooth' });
+};
+async function publish(h) {
+  const t = `제목: ${h.title}\n날짜: ${h.date}\n신부님: ${h.priest}\n\n${h.paras.map(p => p.join(' ')).join('\n\n')}`;
+  try { await navigator.clipboard.writeText(t); } catch { return toast('글을 복사하지 못했습니다.'); }
+  alert('글을 복사했습니다.\n\n이어서 열리는 GitHub 화면의 본문 칸에 붙여 넣고 ‘Create’를 누르세요.\n몇 분 뒤 모두의 목록에 음성과 함께 나타납니다.');
+  window.open(`https://github.com/${REPO}/issues/new?title=${encodeURIComponent('[묵상] ' + h.title)}`, '_blank', 'noopener');
+}
+let ep = null; const editPriest = p => { ep = p; $('pName').value = p.name; $('pRole').value = p.role; $('pIntro').value = p.intro; $('pdlg').showModal(); };
+$('pCancel').onclick = () => $('pdlg').close();
+$('pform').onsubmit = async e => { e.preventDefault(); const a = LS.get('priests', {}); a[ep.id] = { name: $('pName').value.trim(), role: $('pRole').value.trim(), intro: $('pIntro').value.trim() }; LS.set('priests', a); $('pdlg').close(); await load(); draw(); };
+
+// ---------- 공유, 설치, 백업 ----------
+async function share(d) { try { if (navigator.share) return await navigator.share(d); await navigator.clipboard.writeText([d.text, d.url].filter(Boolean).join('\n')); toast('복사했습니다. 대화창에 붙여 넣으세요.'); } catch (e) { if (e.name !== 'AbortError') toast('공유하지 못했습니다.'); } }
+const base = location.origin + location.pathname;
+const shareItem = h => h.local ? share({ title: h.title, text: h.title + '\n\n' + h.paras.map(p => p.join(' ')).join('\n\n') }) : share({ title: h.title, text: h.title, url: `${base}?h=${h.id}` });
+$('shareApp').onclick = () => share({ title: '말씀의 성당', text: '성당 안에서 매일의 말씀을 읽고 들어 보세요.', url: base });
+let bip = null; const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone, ios = /iPhone|iPad/.test(navigator.userAgent);
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); bip = e; $('install').hidden = false; }); if (ios && !standalone) $('install').hidden = false;
+$('install').onclick = async () => { if (bip) { bip.prompt(); await bip.userChoice; bip = null; $('install').hidden = true; } else toast('Safari 아래쪽 공유 버튼을 누르고 ‘홈 화면에 추가’를 고르세요.', 7000); };
+$('export').onclick = async () => { const a = el('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ homilies: await allLocal(), priests: LS.get('priests', {}), prayers: LS.get('prayers', []) }, null, 1)], { type: 'application/json' })); a.download = `말씀의성당-백업-${today()}.json`; a.click(); };
+$('import').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  try {
+    const d = JSON.parse(await e.target.files[0].text()), ok = (d.homilies || []).filter(h => h && typeof h.id === 'string' && typeof h.title === 'string' && /^\d{4}-\d\d-\d\d$/.test(h.date) && Array.isArray(h.paras) && h.paras.every(p => Array.isArray(p) && p.every(s => typeof s === 'string')));
+    await putLocal(...ok); if (Array.isArray(d.prayers)) { const a = LS.get('prayers', []), h = new Set(a.map(p => p.d + p.t)); LS.set('prayers', [...a, ...d.prayers.filter(p => typeof p?.d === 'string' && typeof p?.t === 'string' && !h.has(p.d + p.t))]); }
+    if (d.priests) LS.set('priests', { ...LS.get('priests', {}), ...d.priests }); await load(); draw(); toast(`${ok.length}편을 불러왔습니다.`);
+  } catch { toast('백업 파일을 읽지 못했습니다.'); } e.target.value = '';
+};
+$('pub').checked = LS.get('pub', false); $('pub').onchange = e => { LS.set('pub', e.target.checked); draw(); };
+$('find').oninput = draw;
+
+// ---------- 성당 안 ----------
+let sents = [];
+const rd = new Reader({
+  at(i) { sents.forEach((s, k) => s.classList.toggle('now', k === i)); if (rd.playing || rd.mode) { const s = sents[i], b = $('scroll'); if (s && Date.now() - lastTouch > 4000) b.scrollTo({ top: s.offsetTop - b.offsetTop - b.clientHeight * .35, behavior: 'smooth' }); } setProg(); },
+  state(p) { for (const b of [$('play'), $('dPlay')]) { b.classList.toggle('on', p); b.setAttribute('aria-label', p ? '멈춤' : '듣기'); } if ('mediaSession' in navigator) navigator.mediaSession.playbackState = p ? 'playing' : 'paused'; duck(p); p ? lock() : 0; },
+  end() { heard = true; if (!$('driving').hidden) { finish(); const n = step(1); if (n) setTimeout(() => !$('driving').hidden && drive(n), 6000); } else finish(); },
+  error: toast,
+});
+let lastTouch = 0, heard = false;
+const setProg = () => { const b = $('scroll'), s = b.scrollTop / Math.max(1, b.scrollHeight - b.clientHeight), a = sents.length ? rd.i / sents.length : 0; world?.setProgress(Math.min(1, Math.max(s, rd.playing ? a : 0))); };
+const lock = async () => { try { if (!wake || wake.released) wake = await navigator.wakeLock?.request('screen'); } catch { } };
+document.addEventListener('visibilitychange', () => { if (!document.hidden && rd.playing) lock(); });
+
+async function openItem(h) {
+  const full = h.paras ? h : await json(`data/homilies/${encodeURIComponent(h.id)}.json`); if (open?.id === h.id && open.at === h.at) return; open = full; dDone = heard = false; await rd.load(full);
+  $('hMeta').textContent = [h.date.replace(/-/g, '. '), pname(h.priest)].filter(Boolean).join(' · '); $('hTitle').textContent = $('dTitle').textContent = h.title; $('dMeta').textContent = $('hMeta').textContent;
+  sents = []; $('body').replaceChildren(...full.paras.map(p => { const e = el('p'); p.forEach(s => { const x = el('span', '', s), k = sents.length; x.onclick = () => rd.jump(k); sents.push(x); e.append(x, ' '); }); return e; })); $('scroll').scrollTop = 0;
+  $('better').hidden = !!full.audio || neuralReady(); $('better').textContent = '신부님처럼 낮고 차분한 AI 목소리로 바꾸기 (처음 한 번 약 260MB)';
+  if ('mediaSession' in navigator && window.MediaMetadata) { navigator.mediaSession.metadata = new MediaMetadata({ title: h.title, artist: pname(h.priest) || '말씀의 성당', album: '말씀의 성당', artwork: [{ src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' }] }); }
+}
+if ('mediaSession' in navigator) for (const [a, f] of [['play', () => rd.play()], ['pause', () => rd.pause()], ['seekbackward', () => rd.jump(rd.i - 1)], ['seekforward', () => rd.jump(rd.i + 1)], ['previoustrack', () => rd.jump(rd.i - 1)], ['nexttrack', () => rd.jump(rd.i + 1)]]) try { navigator.mediaSession.setActionHandler(a, f); } catch { }
+
+const tip = (m, ms) => { $('tip').textContent = m; $('tip').style.opacity = 1; clearTimeout(tip.t); if (ms) tip.t = setTimeout(() => $('tip').style.opacity = 0, ms); };
+async function enter(id) {
+  if (!chosen) { toast('먼저 말씀을 넣어 주세요.'); world.lobby(); return write(); }
+  try { await openItem(chosen); } catch { world.lobby(); return toast('말씀을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.'); }
+  place = id; scrollTo(0, 0); document.body.classList.add('in'); $('home').hidden = true; $('inside').hidden = false; $('where').textContent = CATHEDRALS[id].name; $('begin').hidden = false; $('panel').hidden = true;
+  world.enter(id, LS.get('real', true)); $('view').textContent = LS.get('real', true) ? '3D로' : '사진으로'; history.pushState({ in: 1 }, ''); tip('바닥을 누르면 걸어가고, 십자가·성모상·봉헌초를 만지면 성가가 들립니다', 7000);
+}
+function leave() {
+  rd.pause(); stopChoir(); wake?.release?.(); wake = null; document.body.classList.remove('in', 'blessed'); $('inside').hidden = $('driving').hidden = $('blessing').hidden = true; $('home').hidden = false; world.setReading(false); world.lobby(); draw();
+}
+$('view').onclick = () => { LS.set('real', !LS.get('real', true)); const re = LS.get('real', true); $('view').textContent = re ? '3D로' : '사진으로'; world.enter(place, re); setProg(); };
+$('leave').onclick = () => history.back(); addEventListener('popstate', () => { if (!$('inside').hidden) leave(); });
+const wide = matchMedia('(min-width:860px) and (min-aspect-ratio:1/1)');
+function panel(v) { $('panel').hidden = !v; $('begin').hidden = v; if (v) { openedAt = Date.now(); tip('', 1); world.setReading(true, wide.matches ? $('panel').clientWidth : 0, wide.matches ? 0 : $('panel').clientHeight * .9); $('scroll').focus({ preventScroll: true }); } else world.setReading(false); }
+$('begin').onclick = () => panel(true); $('fold').onclick = () => panel(false);
+$('play').onclick = () => rd.toggle(); $('prev').onclick = () => rd.jump(rd.i - 1); $('next').onclick = () => rd.jump(rd.i + 1);
+$('rate').onclick = () => { const r = { 1: 1.15, 1.15: .85, .85: 1 }[rd.rate]; rd.setRate(r); $('rate').textContent = r.toFixed(2).replace(/0$/, '') + '배'; };
+for (const ev of ['wheel', 'touchmove']) $('scroll').addEventListener(ev, () => lastTouch = Date.now(), { passive: true });
+$('scroll').addEventListener('scroll', () => { setProg(); const b = $('scroll'); if (!rd.playing && b.scrollTop + b.clientHeight >= b.scrollHeight - 12 && b.scrollHeight > b.clientHeight + 40) finish(); });
+$('better').onclick = async () => {
+  const b = $('better'); b.disabled = true; const was = rd.playing; if (was) rd.pause();
+  try { b.textContent = '목소리를 준비하고 있습니다…'; await loadNeural((a, t) => b.textContent = `목소리 내려받는 중 ${Math.min(99, Math.round(a / t * 100))}%`); b.hidden = true; toast('목소리가 준비됐습니다. 듣기를 누르세요.'); }
+  catch (e) { console.warn(e); b.textContent = '내려받지 못했습니다. 다시 누르면 이어서 시도합니다.'; } b.disabled = false;
+};
+
+// ---------- 강복 ----------
+function finish() {
+  if (dDone) return; dDone = true; done.add(open.id); LS.set('done', [...done]); bells(); if ($('inside').hidden || !$('driving').hidden) return;
+  rd.pause(); document.body.classList.add('blessed'); world.setReading(true, 0, 0); world.setProgress(1); world.bless(); $('begin').hidden = true; $('blessing').hidden = false;
+}
+$('amen').onclick = () => { document.body.classList.remove('blessed'); $('blessing').hidden = true; $('panel').hidden = true; $('begin').hidden = false; world.setReading(false); world.unbless(); tip('마음에 머문 한 말씀을 품고 잠시 머물러 보세요', 6000); };
+
+let ac; const ctx = () => { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); return ac; };
+function bells() { try { const c = ctx(); [0, 1.6, 3.2].forEach((d, k) => [[.5, .5], [1, 1], [1.19, .5], [1.5, .35], [2, .5], [2.74, .2], [3, .15]].forEach(([r, g], j) => { const o = c.createOscillator(), a = c.createGain(), t = c.currentTime + d; o.frequency.value = [392, 329.6, 261.6][k] * r; a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(g * .07, t + .01); a.gain.exponentialRampToValueAtTime(1e-4, t + 5 / (1 + j * .35)); o.connect(a).connect(c.destination); o.start(t); o.stop(t + 5); })); } catch { } }
+
+// ---------- 성가: 빈 소년 합창단 (유튜브 재생기) ----------
+let songs = {}, yt = null, pad = null, ytApi = null;
+const loadYT = () => ytApi ||= new Promise((ok, no) => { if (window.YT?.Player) return ok(); window.onYouTubeIframeAPIReady = ok; const s = el('script'); s.src = 'https://www.youtube.com/iframe_api'; s.onerror = () => { ytApi = null; no(); }; document.head.append(s); setTimeout(no, 9000); });
+const duck = p => { try { yt?.setVolume?.(p ? 18 : 80); } catch { } if (pad) pad.gain.gain.setTargetAtTime(p ? .03 : .1, ac.currentTime, .6); };
+async function sing(k, label) {
+  const s = songs[k]; if (!s) return; stopChoir(); const me = sing.n = (sing.n || 0) + 1; $('choir').hidden = false; $('cTitle').textContent = `${label} · ${s.title}`; $('cLink').href = 'https://www.youtube.com/watch?v=' + s.yt; $('cLink').textContent = '빈 소년 합창단 · 유튜브에서 듣기'; $('cBox').hidden = false; ctx();
+  const fail = () => { if (me !== sing.n) return; try { yt?.destroy(); } catch { } yt = null; $('cBox').replaceChildren(); $('cBox').hidden = true; $('cTitle').textContent = '합창 영상을 열 수 없어 오르간 울림을 들려드립니다'; hum(); };
+  try { await loadYT(); if (me !== sing.n) return; const d = el('div'); $('cBox').replaceChildren(d); const slow = setTimeout(fail, 9000); yt = new YT.Player(d, { host: 'https://www.youtube-nocookie.com', videoId: s.yt, playerVars: { autoplay: 1, playsinline: 1, rel: 0 }, events: { onReady: e => { clearTimeout(slow); e.target.setVolume(rd.playing ? 18 : 80); e.target.playVideo(); }, onError: fail } }); } catch { fail(); }
+}
+function hum() {      // 합창을 틀 수 없을 때의 오르간 화음
+  const c = ctx(), g = c.createGain(), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1300; g.gain.value = 0; g.gain.setTargetAtTime(rd.playing ? .03 : .1, c.currentTime, 1.2); f.connect(g).connect(c.destination);
+  const P = [[48, 60, 64, 67], [41, 60, 65, 69], [43, 59, 62, 67], [45, 60, 64, 69], [41, 57, 60, 65], [43, 59, 62, 67], [48, 60, 64, 67]]; const os = [];
+  const chord = (ns, t, d) => ns.forEach(n => [1, 2, 3, 4].forEach((h, i) => { const o = c.createOscillator(), a = c.createGain(); o.frequency.value = 440 * 2 ** ((n - 69) / 12) * h * (1 + (i % 2 ? .0012 : -.0012)); a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(.22 / (h * h), t + 1.1); a.gain.setValueAtTime(.22 / (h * h), t + d - .4); a.gain.linearRampToValueAtTime(0, t + d + 1); o.connect(a).connect(f); o.start(t); o.stop(t + d + 1.1); os.push(o); }));
+  for (let r = 0; r < 4; r++) P.forEach((ns, i) => chord(ns, c.currentTime + (r * P.length + i) * 4.6, 4.6)); pad = { gain: g, os };
+}
+function stopChoir() { sing.n = (sing.n || 0) + 1; try { yt?.destroy(); } catch { } yt = null; if (pad) { const p = pad; pad = null; p.gain.gain.cancelScheduledValues(0); p.gain.gain.setTargetAtTime(0, ac.currentTime, .4); setTimeout(() => p.os.forEach(o => { try { o.stop(); } catch { } }), 1800); } $('cBox').replaceChildren(); $('choir').hidden = true; }
+$('cClose').onclick = stopChoir;
+
+// ---------- 봉헌초: 기도 지향을 적어 초를 밝힌다 ----------
+function touch(k, label) { sing(k, label); if (k === 'candle' && $('panel').hidden) { const a = LS.get('prayers', []); $('prayers').replaceChildren(...a.slice(-5).reverse().map(p => el('li', '', `${p.d.slice(5).replace('-', '. ')}  ${p.t}`))); $('pray').value = ''; $('cdlg').showModal(); } }
+$('cCancel').onclick = () => $('cdlg').close();
+$('cform').onsubmit = e => { e.preventDefault(); const t = $('pray').value.trim(); if (t) LS.set('prayers', [...LS.get('prayers', []), { d: today(), t }]); $('cdlg').close(); world.light(); tip('초를 밝혔습니다. 주님께서 그 마음을 아십니다.', 6000); };
+
+// ---------- 운전 모드 ----------
+const step = d => { const i = items.findIndex(x => x.id === open?.id); return items[i + d]; };
+async function drive(h) { rd.pause(); chosen = h; try { await openItem(h); } catch { return toast('말씀을 불러오지 못했습니다.'); } rd.play(); }
+$('drive').onclick = () => { $('driving').hidden = false; if (!rd.playing) rd.play(); lock(); };
+$('dPlay').onclick = () => rd.toggle(); $('dPrev').onclick = () => { const h = step(-1); h ? drive(h) : rd.jump(0); }; $('dNext').onclick = () => { const h = step(1); h ? drive(h) : toast('마지막 말씀입니다.'); };
+$('dExit').onclick = () => { $('driving').hidden = true; if (dDone && heard) { dDone = false; finish(); } };
+
+// ---------- 시작 ----------
+(async () => {
+  [songs] = await Promise.all([json('data/choir.json').catch(() => ({})), load()]); draw();
+  const want = new URLSearchParams(location.search).get('h'); choose(items.find(h => h.id === want) || items[0]);
+  for (const [id, c] of Object.entries(CATHEDRALS)) { const b = el('button', '', c.name); b.append(el('small', '', c.place)); b.onclick = () => world ? world.portal(id) : toast('이 기기에서는 3D 성당을 열 수 없습니다.'); document.querySelector('.doors').append(b); }
+  const av = LS.get('avatar', 0); AVATARS.forEach((a, i) => { const b = el('button', '', a.name); b.setAttribute('aria-pressed', i === av); b.onclick = () => { LS.set('avatar', i); world?.setAvatar(i); [...$('avatars').children].forEach((x, k) => x.setAttribute('aria-pressed', k === i)); }; $('avatars').append(b); });
+  $('credits').innerHTML = '사진: 성 베드로 대성당 <a href="https://commons.wikimedia.org/wiki/File:Nave_of_Saint_Peter%27s_Basilica_towards_the_apse.jpg">Wilfredor</a>(CC0) · 사그라다 파밀리아 <a href="https://commons.wikimedia.org/wiki/File:Sagrada_Familia_inside_View_Benches.jpg">Bxalber</a>(<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ko">CC BY-SA 4.0</a>) · 밀라노 대성당 <a href="https://commons.wikimedia.org/wiki/File:Milano_-_Duomo_di_Milano_interno_-_Veduta_prospettica_della_Navata_Centrale_verso_il_Presbiterio.jpg">Angels1964</a>(<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ko">CC BY-SA 4.0</a>). 크기를 줄이고 잘라 썼습니다.';
+  try { world = createWorld($('world'), { avatar: av, images: Object.fromEntries(Object.entries(CATHEDRALS).map(([k, c]) => [k, c.img])), onPortal: enter, onTouch: touch }); } catch (e) { console.error(e); }
+  if (/localhost|127\./.test(location.hostname)) window.__w = world; else navigator.serviceWorker?.register('sw.js').catch(() => {});
+})();

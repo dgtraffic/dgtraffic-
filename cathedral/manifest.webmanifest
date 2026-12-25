@@ -1,0 +1,10 @@
+{
+ "name": "말씀의 성당", "short_name": "말씀의 성당", "description": "매일 말씀을 성당에서 읽고 듣는 묵상 공간",
+ "id": "./", "start_url": "./", "scope": "./", "display": "standalone", "lang": "ko",
+ "background_color": "#10142f", "theme_color": "#10142f",
+ "icons": [
+  { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+  { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+  { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+ ]
+}
