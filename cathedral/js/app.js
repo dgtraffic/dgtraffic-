@@ -28,6 +28,8 @@ const key = h => h.date + '|' + h.title;
 async function load() {
   const [pub, loc, pr] = await Promise.all([json('data/list.json').catch(() => []), allLocal(), json('data/priests.json').catch(() => [])]);
   const seen = new Set(pub.map(key)), edits = LS.get('priests', {});
+  // 발행된 글에 그림이 없으면 이 기기에 넣어 둔 그림을 보여 준다
+  const mine = new Map(loc.filter(h => h.pics?.length).map(h => [key(h), h.pics])); for (const h of pub) if (!h.pic && mine.has(key(h))) h.pics = mine.get(key(h));
   items = [...pub, ...loc.filter(h => !seen.has(key(h))).map(h => ({ ...h, local: true, excerpt: h.paras.flat().join(' ').slice(0, 90) }))].sort((a, b) => b.date.localeCompare(a.date) || (b.at || 0) - (a.at || 0));
   priests = pr.map(p => ({ ...p, ...edits[p.id] }));
 }
@@ -41,10 +43,11 @@ function draw() {
     const [y, m, d] = h.date.split('-'); if (month !== y + m) { month = y + m; box.append(el('p', 'month', `${y}년 ${+m}월`)); }
     const r = el('div', 'item' + (done.has(h.id) ? ' done' : '')), D = el('div', 'd', +d); D.append(el('small', '', new Date(h.date + 'T00:00').toLocaleDateString('ko-KR', { weekday: 'long' })));
     const t = el('h3'), b = el('button', '', h.title); b.onclick = () => { choose(h); scrollTo({ top: 0, behavior: 'smooth' }); toast('들어갈 성당을 골라 주세요'); }; t.append(b);
+    const src = h.pics?.[0] || h.pic; let th = null; if (src) { th = el('img', 'thumb'); th.src = src; th.alt = ''; th.loading = 'lazy'; }
     const M = el('div', 'm'); if (pname(h.priest)) M.append(el('span', '', pname(h.priest))); if (h.secs) M.append(el('span', '', `듣기 ${Math.round(h.secs / 60)}분`)); if (done.has(h.id)) M.append(el('span', '', '✝ 묵상함'));
     const act = (x, f) => { const e = el('button', '', x); e.onclick = f; M.append(e); };
     act('공유', () => shareItem(h)); if (h.local) { act('고치기', () => write(h)); if (LS.get('pub', false)) act('모두에게 올리기', () => publish(h)); }
-    r.append(D, t, el('p', '', h.excerpt), M); box.append(r);
+    if (th) t.prepend(th); r.append(D, t, el('p', '', h.excerpt), M); box.append(r);
   }
   if (!shown.length) box.append(el('p', '', q ? '찾는 말씀이 없습니다.' : '아직 말씀이 없습니다. ‘오늘의 말씀 넣기’로 첫 글을 넣어 주세요.'));
   $('priests').replaceChildren(...priests.map((p, i) => {
@@ -54,22 +57,32 @@ function draw() {
 }
 
 // ---------- 말씀 넣기 ----------
-let editing = null;
+let editing = null, pics = [];
+const PIC = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const drawPics = () => { $('pics').replaceChildren(...pics.map((p, i) => { const d = el('div'), m = el('img'), x = el('button', '', '✕'); m.src = p; m.alt = `그림 ${i + 1}`; x.type = 'button'; x.setAttribute('aria-label', `그림 ${i + 1} 빼기`); x.onclick = () => { pics.splice(i, 1); drawPics(); }; d.append(m, x); return d; })); $('addPic').hidden = pics.length >= 4; };
+async function shrink(f) {     // 휴대폰 사진은 크므로 긴 변 1600px로 줄여 보관한다
+  const u = URL.createObjectURL(f), m = new Image(); m.src = u; try { await m.decode(); } finally { URL.revokeObjectURL(u); }
+  const k = Math.min(1, 1600 / Math.max(m.naturalWidth, m.naturalHeight)), c = el('canvas'); c.width = Math.round(m.naturalWidth * k); c.height = Math.round(m.naturalHeight * k);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(m, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .86);
+}
+$('addPic').onclick = () => $('picFile').click();
+$('picFile').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; for (const f of fs) { if (pics.length >= 4) { toast('그림은 4장까지 넣을 수 있습니다.'); break; } try { pics.push(await shrink(f)); } catch { toast('이 그림은 열 수 없습니다. JPG나 PNG로 넣어 주세요.'); } } drawPics(); };
 function write(h) {
-  editing = h || null; $('dlgT').textContent = h ? '말씀 고치기' : '오늘의 말씀 넣기'; $('text').value = h ? h.title + '\n\n' + h.paras.map(p => p.join(' ')).join('\n\n') : ''; $('date').value = h?.date || today();
+  editing = h || null; pics = [...(h?.pics || [])]; drawPics(); $('dlgT').textContent = h ? '말씀 고치기' : '오늘의 말씀 넣기'; $('text').value = h ? h.title + '\n\n' + h.paras.map(p => p.join(' ')).join('\n\n') : ''; $('date').value = h?.date || today();
   $('priest').replaceChildren(...priests.map((p, i) => new Option(p.name || `신부님 ${i + 1}`, p.id))); $('priest').value = h?.priest || LS.get('lastPriest', '1'); $('dlg').showModal();
 }
 $('openWrite').onclick = () => write(); $('cancel').onclick = () => $('dlg').close();
 $('form').onsubmit = async e => {
   e.preventDefault(); const p = parse($('text').value); if (!p.paras.length) return toast('본문을 넣어 주세요.');
-  const h = { ...p, id: editing?.id || 'my-' + Date.now(), at: editing?.at || Date.now(), date: $('date').value, priest: $('priest').value };
+  const h = { ...p, id: editing?.id || 'my-' + Date.now(), at: editing?.at || Date.now(), date: $('date').value, priest: $('priest').value, pics };
   try { await putLocal(h); } catch { return toast('이 브라우저에 저장하지 못했습니다. 비공개 창이 아닌지 확인해 주세요.'); }
   navigator.storage?.persist?.(); LS.set('lastPriest', h.priest); $('dlg').close(); await load(); draw(); choose(items.find(x => x.id === h.id) || items[0]); toast('목록에 넣었습니다. 성당을 골라 들어가세요.'); scrollTo({ top: 0, behavior: 'smooth' });
 };
 async function publish(h) {
   const t = `제목: ${h.title}\n날짜: ${h.date}\n신부님: ${h.priest}\n\n${h.paras.map(p => p.join(' ')).join('\n\n')}`;
   try { await navigator.clipboard.writeText(t); } catch { return toast('글을 복사하지 못했습니다.'); }
-  alert('글을 복사했습니다.\n\n이어서 열리는 GitHub 화면의 본문 칸에 붙여 넣고 ‘Create’를 누르세요.\n몇 분 뒤 모두의 목록에 음성과 함께 나타납니다.');
+  (h.pics || []).forEach((p, i) => { const a = el('a'); a.href = p; a.download = `${h.date}-picture${i + 1}.jpg`; a.click(); });
+  alert('글을 복사했습니다.\n\n이어서 열리는 GitHub 화면의 본문 칸에 붙여 넣'+(h.pics?.length ? `고, 같은 칸에 그림 ${h.pics.length}장도 첨부하세요.\n(그림 파일은 이 기기에 저장해 두었습니다)\n업로드가 끝나면` : '고') + ' ‘Create’를 누르세요.\n몇 분 뒤 모두의 목록에 음성과 함께 나타납니다.');
   window.open(`https://github.com/${REPO}/issues/new?title=${encodeURIComponent('[묵상] ' + h.title)}`, '_blank', 'noopener');
 }
 let ep = null; const editPriest = p => { ep = p; $('pName').value = p.name; $('pRole').value = p.role; $('pIntro').value = p.intro; $('pdlg').showModal(); };
@@ -88,7 +101,7 @@ $('export').onclick = async () => { const a = el('a'); a.href = URL.createObject
 $('import').onclick = () => $('file').click();
 $('file').onchange = async e => {
   try {
-    const d = JSON.parse(await e.target.files[0].text()), ok = (d.homilies || []).filter(h => h && typeof h.id === 'string' && typeof h.title === 'string' && /^\d{4}-\d\d-\d\d$/.test(h.date) && Array.isArray(h.paras) && h.paras.every(p => Array.isArray(p) && p.every(s => typeof s === 'string')));
+    const d = JSON.parse(await e.target.files[0].text()), ok = (d.homilies || []).filter(h => h && typeof h.id === 'string' && typeof h.title === 'string' && /^\d{4}-\d\d-\d\d$/.test(h.date) && Array.isArray(h.paras) && h.paras.every(p => Array.isArray(p) && p.every(s => typeof s === 'string'))).map(h => ({ ...h, pics: (Array.isArray(h.pics) ? h.pics : []).filter(p => PIC.test(p)).slice(0, 4) }));
     await putLocal(...ok); if (Array.isArray(d.prayers)) { const a = LS.get('prayers', []), h = new Set(a.map(p => p.d + p.t)); LS.set('prayers', [...a, ...d.prayers.filter(p => typeof p?.d === 'string' && typeof p?.t === 'string' && !h.has(p.d + p.t))]); }
     if (d.priests) LS.set('priests', { ...LS.get('priests', {}), ...d.priests }); await load(); draw(); toast(`${ok.length}편을 불러왔습니다.`);
   } catch { toast('백업 파일을 읽지 못했습니다.'); } e.target.value = '';
@@ -111,7 +124,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && rd
 
 async function openItem(h) {
   const full = h.paras ? h : await json(`data/homilies/${encodeURIComponent(h.id)}.json`); if (open?.id === h.id && open.at === h.at) return; open = full; dDone = heard = false; await rd.load(full);
-  $('hMeta').textContent = [h.date.replace(/-/g, '. '), pname(h.priest)].filter(Boolean).join(' · '); $('hTitle').textContent = $('dTitle').textContent = h.title; $('dMeta').textContent = $('hMeta').textContent;
+  $('hMeta').textContent = [h.date.replace(/-/g, '. '), pname(h.priest)].filter(Boolean).join(' · '); $('art').replaceChildren(...(full.pics || h.pics || []).map((p, i) => { const b = el('button'), m = el('img'); m.src = p; m.alt = `${h.title} 그림 ${i + 1}`; b.setAttribute('aria-label', '그림 크게 보기'); b.onclick = () => { const z = $('zoom').querySelector('img'); z.src = p; z.alt = m.alt; $('zoom').showModal(); }; b.append(m); return b; }));
+  $('hTitle').textContent = $('dTitle').textContent = h.title; $('dMeta').textContent = $('hMeta').textContent;
   sents = []; $('body').replaceChildren(...full.paras.map(p => { const e = el('p'); p.forEach(s => { const x = el('span', '', s), k = sents.length; x.onclick = () => rd.jump(k); sents.push(x); e.append(x, ' '); }); return e; })); $('scroll').scrollTop = 0;
   $('better').hidden = !!full.audio || neuralReady(); $('better').textContent = '신부님처럼 낮고 차분한 AI 목소리로 바꾸기 (처음 한 번 약 260MB)';
   if ('mediaSession' in navigator && window.MediaMetadata) { navigator.mediaSession.metadata = new MediaMetadata({ title: h.title, artist: pname(h.priest) || '말씀의 성당', album: '말씀의 성당', artwork: [{ src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' }] }); }
@@ -142,6 +156,8 @@ $('better').onclick = async () => {
   try { b.textContent = '목소리를 준비하고 있습니다…'; await loadNeural((a, t) => b.textContent = `목소리 내려받는 중 ${Math.min(99, Math.round(a / t * 100))}%`); b.hidden = true; toast('목소리가 준비됐습니다. 듣기를 누르세요.'); }
   catch (e) { console.warn(e); b.textContent = '내려받지 못했습니다. 다시 누르면 이어서 시도합니다.'; } b.disabled = false;
 };
+
+$('zClose').onclick = () => $('zoom').close(); $('zoom').onclick = () => $('zoom').close();
 
 // ---------- 강복 ----------
 function finish() {

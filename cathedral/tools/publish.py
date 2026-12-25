@@ -20,6 +20,8 @@ SENT = re.compile(r"[^.!?…]+[.!?…]+[\"”’')\]]*\s*|[^.!?…]+$")
 
 def parse(text, fallback_title=""):
     text = text.replace("\r", "").strip()
+    urls = [a or b for a, b in PIC.findall(text)]
+    text = PIC.sub("\n", text).strip()
     meta, lines = {}, text.split("\n")
     while lines:
         m = re.match(r"^\s*(제목|날짜|신부님)\s*[::]\s*(.*)$", lines[0])
@@ -39,11 +41,35 @@ def parse(text, fallback_title=""):
     priest = meta.get("신부님", "1")
     if not title or not paras:
         sys.exit("제목과 본문이 필요합니다.")
-    return {"title": title[:120], "date": date, "priest": priest if priest in ("1", "2") else "1",
+    return {"title": title[:120], "date": date, "priest": priest if priest in ("1", "2") else "1", "urls": urls,
             "paras": [[s.strip() for s in SENT.findall(p) if s.strip()] for p in paras]}
 
 
 # ---------- 읽기용 글 다듬기 ----------
+# 이슈에 첨부한 그림만 받는다: ![설명](주소) 또는 <img src="주소">
+PIC = re.compile(r"""!\[[^\]]*\]\(([^)\s]+)[^)]*\)|<img\b[^>]*?\bsrc=["']([^"']+)["'][^>]*>""", re.I)
+PIC_FROM = ("https://github.com/user-attachments/assets/", "https://user-images.githubusercontent.com/")
+
+
+def save_pics(urls, hid):
+    import io, urllib.request
+    from PIL import Image, ImageOps
+    out, folder = [], DATA / "pics"
+    for u in [u for u in urls if u.startswith(PIC_FROM)][:4]:
+        with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "cathedral-app"}), timeout=60) as r:
+            raw = r.read(25_000_001)
+        if len(raw) > 25_000_000:
+            sys.exit("그림이 너무 큽니다(25MB 초과).")
+        im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGBA")
+        im = Image.alpha_composite(Image.new("RGBA", im.size, "white"), im).convert("RGB")
+        im.thumbnail((1600, 1600))
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f"{hid}-{len(out) + 1}.webp"
+        im.save(folder / name, quality=84)
+        out.append(f"data/pics/{name}")
+    return out
+
+
 D = "영일이삼사오육칠팔구"
 N1 = ["", "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉"]
 N10 = ["", "열", "스물", "서른", "마흔", "쉰", "예순", "일흔", "여든", "아흔"]
@@ -138,14 +164,15 @@ def main():
     else:
         h = parse(Path(a[0]).read_text("utf-8"))
     hid = h["date"] + "-" + hashlib.sha1((h["date"] + h["title"]).encode()).hexdigest()[:6]
+    pics = save_pics(h.pop("urls"), hid)
     AUDIO.mkdir(exist_ok=True)
     marks, secs = record(h, AUDIO / f"{hid}.m4a")
-    h = {"id": hid, **h, "audio": f"audio/{hid}.m4a", "secs": secs, "marks": marks}
+    h = {"id": hid, **h, "audio": f"audio/{hid}.m4a", "secs": secs, "marks": marks, **({"pics": pics} if pics else {})}
     (DATA / "homilies" / f"{hid}.json").write_text(json.dumps(h, ensure_ascii=False, separators=(",", ":")), "utf-8")
     p = DATA / "list.json"
     items = [x for x in (json.loads(p.read_text("utf-8")) if p.exists() else []) if x["id"] != hid]
     items.append({"id": hid, "date": h["date"], "title": h["title"], "priest": h["priest"], "secs": secs,
-                  "excerpt": " ".join(h["paras"][0])[:90]})
+                  "excerpt": " ".join(h["paras"][0])[:90], **({"pic": pics[0]} if pics else {})})
     items.sort(key=lambda x: x["date"], reverse=True)
     p.write_text(json.dumps(items, ensure_ascii=False, indent=1), "utf-8")
     for old in items[KEEP_AUDIO:]:

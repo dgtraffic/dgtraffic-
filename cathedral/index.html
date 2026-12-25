@@ -54,7 +54,7 @@
   <p id="tip" role="status"></p>
   <button id="begin" class="primary">말씀 펼치기</button>
   <article id="panel" hidden>
-    <div id="scroll" tabindex="0"><p class="meta" id="hMeta"></p><h2 id="hTitle"></h2><div id="body"></div><p class="fin">끝까지 함께하셨습니다</p></div>
+    <div id="scroll" tabindex="0"><p class="meta" id="hMeta"></p><h2 id="hTitle"></h2><div id="art"></div><div id="body"></div><p class="fin">끝까지 함께하셨습니다</p></div>
     <div class="controls">
       <button id="fold" class="glass">접기</button>
       <button id="prev" class="round" aria-label="앞 문장">‹</button><button id="play" class="round big" aria-label="듣기"></button><button id="next" class="round" aria-label="다음 문장">›</button>
@@ -81,6 +81,7 @@
 <dialog id="dlg"><form method="dialog" id="form">
   <h2 id="dlgT">오늘의 말씀 넣기</h2>
   <label>받은 글을 그대로 붙여 넣으세요 <small>첫 줄이 제목이 됩니다</small><textarea id="text" rows="11" required placeholder="주님 성탄 대축일 밤미사&#10;&#10;교우 여러분…"></textarea></label>
+  <div class="pics"><span>그림 <small>신부님이 직접 그리신 그림이나 사진, 4장까지</small></span><div id="pics"></div><button type="button" class="plain" id="addPic">그림 넣기</button><input id="picFile" type="file" accept="image/*" multiple hidden></div>
   <div class="row"><label>날짜<input type="date" id="date" required></label><label>신부님<select id="priest"></select></label></div>
   <div class="row end"><button type="button" class="plain" id="cancel">취소</button><button class="primary" id="save">목록에 넣기</button></div>
 </form></dialog>
@@ -89,6 +90,7 @@
   <label>성함<input id="pName" placeholder="홍길동 베드로 신부님"></label><label>소임<input id="pRole"></label><label>소개<textarea id="pIntro" rows="4"></textarea></label>
   <div class="row end"><button type="button" class="plain" id="pCancel">취소</button><button class="primary">저장</button></div>
 </form></dialog>
+<dialog id="zoom" aria-label="그림 크게 보기"><button id="zClose" class="glass">닫기</button><img alt=""></dialog>
 <dialog id="cdlg"><form method="dialog" id="cform">
   <h2>초를 봉헌합니다</h2>
   <label>기도 지향 <small>이 기기에만 간직됩니다</small><input id="pray" maxlength="80" placeholder="누구를 위해, 무엇을 위해 기도할까요?"></label>
