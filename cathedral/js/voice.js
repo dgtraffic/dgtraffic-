@@ -14,7 +14,11 @@ const sino = n => {
   return o + (n ? D[n] : '');
 };
 const N1 = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉'], N10 = ['', '열', '스물', '서른', '마흔', '쉰', '예순', '일흔', '여든', '아흔'];
-export const spoken = s => s.replace(/\([A-Za-z ,.'-]+\)/g, '').replace(/[†✝*#_•]/g, ' ')
+// 인터넷 주소와 이메일. 화면에는 그대로 보이고 음성에서는 건너뛴다 (tools/publish.py의 URL과 같게 유지)
+const URL_ = String.raw`(?:(?:https?:\/\/|www\.)[^\s\/가-힣<>"'“”‘’()]*[^\s\/가-힣<>"'“”‘’().,!?…](?:\/(?:[^\s<>"'“”‘’()]*[^\s<>"'“”‘’().,!?…])?)?|(?:[A-Za-z0-9_.-]+@)?(?:[A-Za-z0-9-]+\.)+(?:com|net|org|kr|me|be|io|gl|ly|tv|app|site)(?![A-Za-z0-9-])(?:\/(?:[^\s<>"'“”‘’()]*[^\s<>"'“”‘’().,!?…])?)?)`;
+const SENT = new RegExp(`(?:${URL_}|[^.!?…])+(?:[.!?…]+["”’')\\]]*\\s*|$)|[.!?…]+\\s*`, 'g');
+export const split = p => (p.match(SENT) || [p]).map(s => s.trim()).filter(Boolean);
+export const spoken = s => s.replace(new RegExp(URL_, 'g'), ' ').replace(/\([A-Za-z ,.'-]+\)/g, '').replace(/[†✝*#_•]/g, ' ')
   .replace(/(\d+)\s*,\s*(\d+)\s*[-–]\s*(\d+)/g, (_, a, b, c) => `${sino(+a)}장 ${sino(+b)}절에서 ${sino(+c)}절`)
   .replace(/(\d),(?=\d{3})/g, '$1')
   .replace(/(\d+)\s*(명|사람|분(?!의)|살|시간|시(?!대)|개(?!월|년)|번째|마리|가지)?/g, (_, n, u) => u && n < 100 ? (+n === 20 ? '스무' : N10[Math.floor(n / 10)] + N1[n % 10]) + ' ' + u : sino(+n) + (u || ''))

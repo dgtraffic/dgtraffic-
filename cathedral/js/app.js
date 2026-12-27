@@ -1,5 +1,5 @@
 import { createWorld, CATHEDRALS, AVATARS } from './world.js';
-import { Reader, loadNeural, neuralReady } from './voice.js';
+import { Reader, loadNeural, neuralReady, split } from './voice.js';
 
 const REPO = 'dgtraffic/dgtraffic-', $ = id => document.getElementById(id);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
@@ -14,7 +14,6 @@ const allLocal = () => store('readonly', s => s.getAll()).catch(() => []);
 const dropLocal = (...ids) => store('readwrite', s => { ids.forEach(i => s.delete(i)); });
 const putLocal = (...hs) => store('readwrite', s => { hs.forEach(h => s.put(h)); });
 
-const split = p => (p.match(/[^.!?…]+[.!?…]+["”’')\]]*\s*|[^.!?…]+$/g) || [p]).map(s => s.trim()).filter(Boolean);
 function parse(text) {
   const ps = text.replace(/\r/g, '').split(/\n\s*\n|\n/).map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const title = ps.length > 1 && ps[0].length <= 60 ? ps.shift() : (ps[0] || '').slice(0, 24) + '…';
