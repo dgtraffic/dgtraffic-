@@ -16,7 +16,9 @@ DATA, AUDIO = ROOT / "data", ROOT / "audio"
 KEEP_AUDIO = 200          # 녹음은 최근 200편만 보관(저장 공간 제한). 글은 지우지 않는다.
 VOICE, SPEED, STEPS = "M5", 0.88, 10
 
-SENT = re.compile(r"[^.!?…]+[.!?…]+[\"”’')\]]*\s*|[^.!?…]+$")
+# 인터넷 주소와 이메일. 화면에는 그대로 보이고 음성에서는 건너뛴다 (js/voice.js의 URL과 같게 유지)
+URL = r"""(?:(?:https?://|www\.)[^\s/가-힣<>"'“”‘’()]*[^\s/가-힣<>"'“”‘’().,!?…](?:/(?:[^\s<>"'“”‘’()]*[^\s<>"'“”‘’().,!?…])?)?|(?:[A-Za-z0-9_.-]+@)?(?:[A-Za-z0-9-]+\.)+(?:com|net|org|kr|me|be|io|gl|ly|tv|app|site)(?![A-Za-z0-9-])(?:/(?:[^\s<>"'“”‘’()]*[^\s<>"'“”‘’().,!?…])?)?)"""
+SENT = re.compile(rf"(?:{URL}|[^.!?…])+(?:[.!?…]+[\"”’')\]]*\s*|$)|[.!?…]+\s*")
 
 
 def parse(text, fallback_title=""):
@@ -104,6 +106,7 @@ def sino(n):
 
 
 def spoken(s):
+    s = re.sub(URL, " ", s)
     s = re.sub(r"\([A-Za-z ,.'-]+\)", "", s)           # (Ecclesia) 같은 원어 표기
     s = re.sub(r"[†✝*#_•]", " ", s)
     s = re.sub(r"(\d+)\s*,\s*(\d+)\s*[-–]\s*(\d+)", lambda m: f"{sino(int(m[1]))}장 {sino(int(m[2]))}절에서 {sino(int(m[3]))}절", s)
@@ -147,7 +150,7 @@ def record(h, out):
             row.append(round(t, 2))
             if (sp := spoken(s)) and re.search(r"\w", sp):
                 say(sp)
-            pause(0.55)
+                pause(0.55)
         marks.append(row)
         pause(0.9)
     dry = np.concatenate(buf + [np.zeros(int(2.5 * sr), np.float32)])
@@ -176,8 +179,18 @@ def main():
                 x = json.loads(f.read_text("utf-8"))
                 old = str(x.get("id", ""))
                 old = old if re.fullmatch(r"\d{4}-\d\d-\d\d-[0-9a-f]{6}", old) else None
+                if "social" in x:                # 좋아요와 댓글 저장소 켜기(빈 값이면 끄기)
+                    if not re.fullmatch(r"([a-z][a-z0-9-]{4,28}[a-z0-9])?", str(x["social"])):
+                        sys.exit("프로젝트 ID가 잘못되었습니다.")
+                    (DATA / "social.json").write_text(json.dumps({"project": x["social"]}), "utf-8")
+                    f.unlink()
+                    continue
                 if x.get("delete"):
                     remove(old)
+                    f.unlink()
+                    continue
+                if x.get("refresh"):
+                    refresh(old)
                     f.unlink()
                     continue
                 h = parse(f"날짜: {x.get('date', '')}\n신부님: {x.get('priest', '')}\n제목: {' '.join(str(x['title']).split())}\n\n{x['text']}")
@@ -207,17 +220,33 @@ def remove(hid):
     print(f"지움 · {hid}")
 
 
+def refresh(hid):
+    """이미 공개된 글의 음성을 지금 규칙으로 다시 만든다. 그사이 지워진 글이면 아무것도 하지 않는다."""
+    f = DATA / "homilies" / f"{hid}.json"
+    if not hid or not f.exists():
+        return
+    h = json.loads(f.read_text("utf-8"))
+    paras = []
+    for p in h["paras"]:
+        t, was = " ".join(p), None
+        while t != was:                              # 예전에 여러 문장으로 쪼개진 주소를 다시 붙인다
+            was, t = t, re.sub(r"((?:https?://|www\.)\S*\.) (?=[a-z0-9])", r"\1", t)
+        paras.append([s.strip() for s in SENT.findall(t) if s.strip()])
+    publish({k: v for k, v in h.items() if k in ("title", "date", "priest", "pics", "rev")} | {"paras": paras}, hid)
+
+
 def publish(h, hid=None):
     hid = hid or h["date"] + "-" + hashlib.sha1((h["date"] + h["title"]).encode()).hexdigest()[:6]
-    pics = save_pics(h.pop("urls"), hid)
+    pics = h.pop("pics", None) or save_pics(h.pop("urls", []), hid)
     AUDIO.mkdir(exist_ok=True)
     marks, secs = record(h, AUDIO / f"{hid}.m4a")
-    h = {"id": hid, **h, "audio": f"audio/{hid}.m4a?v={h.get('rev') or int(datetime.now().timestamp())}", "secs": secs, "marks": marks, **({"pics": pics} if pics else {})}
+    h = {"id": hid, **h, "audio": f"audio/{hid}.m4a?v={int(datetime.now().timestamp())}", "secs": secs, "marks": marks, **({"pics": pics} if pics else {})}
     (DATA / "homilies" / f"{hid}.json").write_text(json.dumps(h, ensure_ascii=False, separators=(",", ":")), "utf-8")
     p = DATA / "list.json"
-    items = [x for x in (json.loads(p.read_text("utf-8")) if p.exists() else []) if x["id"] != hid]
-    items.append({"id": hid, "date": h["date"], "title": h["title"], "priest": h["priest"], "secs": secs,
-                  "excerpt": " ".join(h["paras"][0])[:90], **({"pic": pics[0]} if pics else {}), **({"rev": h["rev"]} if h.get("rev") else {})})
+    items = json.loads(p.read_text("utf-8")) if p.exists() else []
+    at = next((i for i, x in enumerate(items) if x["id"] == hid), len(items))     # 고친 글은 제자리에 둔다
+    items[at:at + 1] = [{"id": hid, "date": h["date"], "title": h["title"], "priest": h["priest"], "secs": secs,
+                  "excerpt": " ".join(h["paras"][0])[:90], **({"pic": pics[0]} if pics else {}), **({"rev": h["rev"]} if h.get("rev") else {})}]
     items.sort(key=lambda x: x["date"], reverse=True)
     p.write_text(json.dumps(items, ensure_ascii=False, indent=1), "utf-8")
     for old in items[KEEP_AUDIO:]:
