@@ -41,11 +41,12 @@
       <div id="priests"></div>
     </section>
     <footer>
-      <details><summary>설정과 백업</summary>
+      <details><summary>설정과 백업 · 발행 열쇠</summary>
+        <p>말씀을 모두에게 올리는 분만 발행 열쇠를 넣으세요. 읽고 듣는 데는 필요 없습니다.</p>
+        <button class="primary" id="keyBtn">발행 열쇠 넣기</button>
         <p>직접 넣은 말씀은 이 기기에 저장됩니다. 기기를 바꾸거나 브라우저 기록을 지우기 전에 백업해 두세요.</p>
         <div class="row"><button class="plain" id="export">백업 파일 저장</button><button class="plain" id="import">백업 불러오기</button><input id="file" type="file" accept="application/json,.json" hidden></div>
         <label class="check"><input type="checkbox" id="pub"> 발행자 모드 <small>내가 넣은 말씀이 앱을 공유받은 모든 분께 올라갑니다 (발행 열쇠 필요)</small></label>
-        <button class="plain" id="keyBtn" hidden>발행 열쇠 바꾸기</button>
       </details>
       <p id="credits"></p>
     </footer>

@@ -40,7 +40,7 @@ const pname = id => priests.find(p => p.id === String(id))?.name || '';
 
 function choose(h) { chosen = h; $('chosen').textContent = h ? `${h.title}` : '말씀을 넣고 성당으로 들어가 보세요'; }
 function draw() {
-  $('keyBtn').hidden = !LS.get('pub', false);
+  $('pub').checked = LS.get('pub', false); $('keyBtn').textContent = LS.get('key', '') ? '발행 열쇠 바꾸기' : '발행 열쇠 넣기';
   const box = $('list'), q = $('find').value.trim(); box.replaceChildren(); $('find').hidden = items.length < 8;
   let month = ''; const shown = items.filter(h => !q || (h.title + h.excerpt + (h.paras ? h.paras.flat().join(' ') : '')).includes(q));
   for (const h of shown) {
@@ -95,7 +95,7 @@ $('kform').onsubmit = async e => {
     const r = await gh('', {}, k), d = r.ok ? await r.json() : null;
     if (r.status === 401) $('kErr').textContent = '열쇠가 맞지 않거나 기간이 끝났습니다. 다시 복사해 주세요.';
     else if (!d?.permissions?.push) $('kErr').textContent = '이 열쇠로는 글을 올릴 수 없습니다. dgtraffic- 저장소를 선택했는지, 저장소 주인 계정인지 확인해 주세요.';
-    else { LS.set('key', k); $('kdlg').close(); draw(); toast('열쇠를 저장했습니다.'); after?.(); }
+    else { LS.set('key', k); LS.set('pub', true); $('kdlg').close(); draw(); toast('열쇠를 저장했습니다.'); after?.(); }
   } catch { $('kErr').textContent = 'GitHub에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.'; } b.disabled = false;
 };
 const b64 = s => { const u = new TextEncoder().encode(s); let o = ''; for (let i = 0; i < u.length; i += 32768) o += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(o); };
