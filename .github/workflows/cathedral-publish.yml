@@ -40,12 +40,14 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A cathedral/data cathedral/audio cathedral/inbox
+          git add -A cathedral
           git diff --cached --quiet || git commit -m "묵상 말씀 추가"
           for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
           test -z "$(git log @{u}..HEAD --oneline)"
           # 자동 커밋은 홈페이지를 다시 만들지 않으므로 직접 요청한다
           gh api -X POST "repos/$GH_REPO/pages/builds"
+      - name: 올리지 못한 글이 있으면 알림
+        run: '! ls cathedral/inbox/*.json 2>/dev/null'
       - if: github.event_name == 'issues'
         run: gh issue close "$N" --comment "목록에 올렸습니다. 몇 분 뒤 앱에 나타납니다."
         env: { N: '${{ github.event.issue.number }}' }

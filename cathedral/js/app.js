@@ -31,7 +31,9 @@ async function load() {
   const seen = new Set(pub.map(key)), edits = LS.get('priests', {});
   // 발행된 글에 그림이 없으면 이 기기에 넣어 둔 그림을 보여 준다
   const mine = new Map(loc.filter(h => h.pics?.length).map(h => [key(h), h.pics])); for (const h of pub) if (!h.pic && mine.has(key(h))) h.pics = mine.get(key(h));
-  items = [...pub, ...loc.filter(h => !seen.has(key(h))).map(h => ({ ...h, local: true, excerpt: h.paras.flat().join(' ').slice(0, 90) }))].sort((a, b) => b.date.localeCompare(a.date) || (b.at || 0) - (a.at || 0));
+  // 내가 올린 글은 공개본의 id와 짝지어 둔다. 공개본의 제목을 고쳐도 옛 글이 겹쳐 보이지 않는다
+  const sent = LS.get('sent', {}); for (const [id, v] of Object.entries(sent)) { const p = typeof v === 'number' && pub.find(p => p.rev === v); if (p) sent[id] = p.id; } LS.set('sent', sent);
+  items = [...pub, ...loc.filter(h => !seen.has(key(h)) && !pub.some(p => p.id === sent[h.id])).map(h => ({ ...h, local: true, excerpt: h.paras.flat().join(' ').slice(0, 90) }))].sort((a, b) => b.date.localeCompare(a.date) || (b.at || 0) - (a.at || 0));
   priests = pr.map(p => ({ ...p, ...edits[p.id] }));
 }
 const pname = id => priests.find(p => p.id === String(id))?.name || '';
@@ -106,7 +108,7 @@ async function publish(h) {
   let r; try { r = await gh(`/contents/cathedral/inbox/${rev}.json`, { method: 'PUT', body }); } catch { return toast('올리지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.', 7000); }
   if (r.status === 401) { LS.set('key', ''); return askKey(() => publish(h), '열쇠 기간이 끝났습니다. 새로 만들어 넣어 주세요.'); }
   if (!r.ok) return askKey(() => publish(h), `올리지 못했습니다(${r.status}). 열쇠에 Contents 쓰기 권한이 있는지 확인해 주세요.`);
-  waiting = [...waiting.filter(w => w.id !== h.id), { id: h.id, rev }]; LS.set('waiting', waiting); draw(); toast('올렸습니다. 음성으로 바꾼 뒤 5~10분 안에 모두에게 보입니다.', 8000); watch();
+  waiting = [...waiting.filter(w => w.id !== h.id), { id: h.id, rev }]; LS.set('waiting', waiting); if (h.local) LS.set('sent', { ...LS.get('sent', {}), [h.id]: rev }); draw(); toast('올렸습니다. 음성으로 바꾼 뒤 5~10분 안에 모두에게 보입니다.', 8000); watch();
 }
 
 // ---------- 새 말씀 받기: 열어 둔 앱도 스스로 새 목록을 받아 온다 ----------

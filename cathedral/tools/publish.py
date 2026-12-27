@@ -179,9 +179,9 @@ def main():
                 h["rev"] = int(x.get("rev", 0))
                 old = str(x.get("id", ""))
                 publish(h, old if re.fullmatch(r"\d{4}-\d\d-\d\d-[0-9a-f]{6}", old) else None)
+                f.unlink()
             except (Exception, SystemExit) as e:      # 한 편이 잘못돼도 다음 글을 막지 않는다
-                print(f"::error::{f.name} 발행 실패: {e!r}")
-            f.unlink()
+                print(f"::error::{f.name} 발행 실패: {e!r}")   # 파일은 남겨 다음 발행 때 다시 시도한다
         return
     if a[:1] == ["--event"]:
         issue = json.loads(Path(a[1]).read_text("utf-8"))["issue"]
