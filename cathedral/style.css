@@ -78,3 +78,4 @@ form { display:grid; gap:14px } form label { display:grid; gap:4px; font-size:15
 @media (min-width:700px) { #getApp { align-self:center; width:460px } }
 #idlg p,#idlg li { font-size:17px } #idlg ol { padding-left:1.4em; display:grid; gap:10px; margin:14px 0 } #idlg ol:empty { display:none }
 #idlg h2 { margin-bottom:8px } #idlg .row { margin-top:16px }
+#keyBtn { margin:10px 0 18px }
