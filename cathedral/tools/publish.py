@@ -179,6 +179,12 @@ def main():
                 x = json.loads(f.read_text("utf-8"))
                 old = str(x.get("id", ""))
                 old = old if re.fullmatch(r"\d{4}-\d\d-\d\d-[0-9a-f]{6}", old) else None
+                if "social" in x:                # 좋아요와 댓글 저장소 켜기(빈 값이면 끄기)
+                    if not re.fullmatch(r"([a-z][a-z0-9-]{4,28}[a-z0-9])?", str(x["social"])):
+                        sys.exit("프로젝트 ID가 잘못되었습니다.")
+                    (DATA / "social.json").write_text(json.dumps({"project": x["social"]}), "utf-8")
+                    f.unlink()
+                    continue
                 if x.get("delete"):
                     remove(old)
                     f.unlink()
