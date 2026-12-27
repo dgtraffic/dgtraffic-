@@ -174,11 +174,16 @@ def main():
         for f in sorted((ROOT / "inbox").glob("*.json")):
             try:
                 x = json.loads(f.read_text("utf-8"))
+                old = str(x.get("id", ""))
+                old = old if re.fullmatch(r"\d{4}-\d\d-\d\d-[0-9a-f]{6}", old) else None
+                if x.get("delete"):
+                    remove(old)
+                    f.unlink()
+                    continue
                 h = parse(f"날짜: {x.get('date', '')}\n신부님: {x.get('priest', '')}\n제목: {' '.join(str(x['title']).split())}\n\n{x['text']}")
                 h["urls"] = [u for u in x.get("pics", []) if isinstance(u, str)]
                 h["rev"] = int(x.get("rev", 0))
-                old = str(x.get("id", ""))
-                publish(h, old if re.fullmatch(r"\d{4}-\d\d-\d\d-[0-9a-f]{6}", old) else None)
+                publish(h, old)
                 f.unlink()
             except (Exception, SystemExit) as e:      # 한 편이 잘못돼도 다음 글을 막지 않는다
                 print(f"::error::{f.name} 발행 실패: {e!r}")   # 파일은 남겨 다음 발행 때 다시 시도한다
@@ -189,6 +194,17 @@ def main():
     else:
         h = parse(Path(a[0]).read_text("utf-8"))
     publish(h)
+
+
+def remove(hid):
+    if not hid:
+        sys.exit("지울 글의 번호가 잘못되었습니다.")
+    p = DATA / "list.json"
+    items = [x for x in json.loads(p.read_text("utf-8")) if x["id"] != hid]
+    p.write_text(json.dumps(items, ensure_ascii=False, indent=1), "utf-8")
+    for f in [DATA / "homilies" / f"{hid}.json", AUDIO / f"{hid}.m4a", *(DATA / "pics").glob(f"{hid}-*.webp")]:
+        f.unlink(missing_ok=True)
+    print(f"지움 · {hid}")
 
 
 def publish(h, hid=None):

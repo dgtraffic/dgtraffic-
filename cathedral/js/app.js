@@ -11,6 +11,7 @@ const toast = (m, ms = 3800) => { $('toast').textContent = m; $('toast').classLi
 const db = new Promise((ok, no) => { const r = indexedDB.open('malsseum', 1); r.onupgradeneeded = () => r.result.createObjectStore('h', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const store = async (m, f) => { const t = (await db).transaction('h', m), r = f(t.objectStore('h')); return new Promise((ok, no) => { t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => no(t.error); }); };
 const allLocal = () => store('readonly', s => s.getAll()).catch(() => []);
+const dropLocal = (...ids) => store('readwrite', s => { ids.forEach(i => s.delete(i)); });
 const putLocal = (...hs) => store('readwrite', s => { hs.forEach(h => s.put(h)); });
 
 const split = p => (p.match(/[^.!?…]+[.!?…]+["”’')\]]*\s*|[^.!?…]+$/g) || [p]).map(s => s.trim()).filter(Boolean);
@@ -23,18 +24,22 @@ const json = u => fetch(u, { cache: 'no-cache' }).then(r => { if (!r.ok) throw E
 
 let items = [], priests = [], chosen = null, open = null, world, place = null, wake = null, dDone = false, openedAt = 0;
 const done = new Set(LS.get('done', []));
+let waiting = LS.get('waiting', []);          // 올리거나 지웠지만 아직 모두의 목록에 반영되지 않은 글
 const key = h => h.date + '|' + h.title;
 
 async function load() {
-  const [pub, loc, pr] = await Promise.all([json('data/list.json').catch(() => []), allLocal(), json('data/priests.json').catch(() => [])]);
-  sig = JSON.stringify(pub);
+  let [pub, loc, pr] = await Promise.all([json('data/list.json').catch(() => null), allLocal(), json('data/priests.json').catch(() => [])]);
+  const okList = !!pub; pub ||= []; sig = JSON.stringify(pub);
+  // 올리기와 지우기가 끝난 것을 정리한다. 모두의 목록에서 지워졌으면 이 기기의 원본도 지운다
+  const got = !okList ? [] : waiting.filter(w => w.del ? !pub.some(p => p.id === w.id) : pub.some(p => p.rev === w.rev));
+  if (got.length) { const gone = got.flatMap(w => w.twins || []); if (gone.length) { await dropLocal(...gone); loc = loc.filter(h => !gone.includes(h.id)); } waiting = waiting.filter(w => !got.includes(w)); LS.set('waiting', waiting); }
   const seen = new Set(pub.map(key)), edits = LS.get('priests', {});
   // 발행된 글에 그림이 없으면 이 기기에 넣어 둔 그림을 보여 준다
   const mine = new Map(loc.filter(h => h.pics?.length).map(h => [key(h), h.pics])); for (const h of pub) if (!h.pic && mine.has(key(h))) h.pics = mine.get(key(h));
   // 내가 올린 글은 공개본의 id와 짝지어 둔다. 공개본의 제목을 고쳐도 옛 글이 겹쳐 보이지 않는다
   const sent = LS.get('sent', {}); for (const [id, v] of Object.entries(sent)) { const p = typeof v === 'number' && pub.find(p => p.rev === v); if (p) sent[id] = p.id; } LS.set('sent', sent);
   items = [...pub, ...loc.filter(h => !seen.has(key(h)) && !pub.some(p => p.id === sent[h.id])).map(h => ({ ...h, local: true, excerpt: h.paras.flat().join(' ').slice(0, 90) }))].sort((a, b) => b.date.localeCompare(a.date) || (b.at || 0) - (a.at || 0));
-  priests = pr.map(p => ({ ...p, ...edits[p.id] }));
+  priests = pr.map(p => ({ ...p, ...edits[p.id] })); return got;
 }
 const pname = id => priests.find(p => p.id === String(id))?.name || '';
 
@@ -50,7 +55,7 @@ function draw() {
     const src = h.pics?.[0] || h.pic; let th = null; if (src) { th = el('img', 'thumb'); th.src = src; th.alt = ''; th.loading = 'lazy'; }
     const M = el('div', 'm'); if (pname(h.priest)) M.append(el('span', '', pname(h.priest))); if (h.secs) M.append(el('span', '', `듣기 ${Math.round(h.secs / 60)}분`)); if (done.has(h.id)) M.append(el('span', '', '✝ 묵상함'));
     const act = (x, f) => { const e = el('button', '', x); e.onclick = f; M.append(e); };
-    act('공유', () => shareItem(h)); const boss = LS.get('pub', false); if (isWaiting(h)) M.append(el('span', 'sending', '모두에게 올리는 중…')); else { if (h.local) act('고치기', () => write(h)); else if (boss) act('고치기', async () => { try { write({ ...await json(`data/homilies/${h.id}.json`) }); } catch { toast('말씀을 불러오지 못했습니다.'); } }); if (h.local && boss) act('모두에게 올리기', () => publish(h)); }
+    act('공유', () => shareItem(h)); const boss = LS.get('pub', false); if (isWaiting(h)) M.append(el('span', 'sending', isWaiting(h).del ? '지우는 중…' : '모두에게 올리는 중…')); else { if (h.local) act('고치기', () => write(h)); else if (boss) act('고치기', async () => { try { write({ ...await json(`data/homilies/${h.id}.json`) }); } catch { toast('말씀을 불러오지 못했습니다.'); } }); if (h.local && boss) act('모두에게 올리기', () => publish(h)); if (h.local || boss) act('삭제', () => remove(h)); }
     if (th) t.prepend(th); r.append(D, t, el('p', '', h.excerpt), M); box.append(r);
   }
   if (!shown.length) box.append(el('p', '', q ? '찾는 말씀이 없습니다.' : '아직 말씀이 없습니다. ‘오늘의 말씀 넣기’로 첫 글을 넣어 주세요.'));
@@ -99,15 +104,24 @@ $('kform').onsubmit = async e => {
   } catch { $('kErr').textContent = 'GitHub에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.'; } b.disabled = false;
 };
 const b64 = s => { const u = new TextEncoder().encode(s); let o = ''; for (let i = 0; i < u.length; i += 32768) o += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(o); };
-let waiting = LS.get('waiting', []);          // 올렸지만 아직 모두의 목록에 나타나지 않은 글
-const isWaiting = h => waiting.some(w => w.id === h.id);
+const isWaiting = h => waiting.find(w => w.id === h.id && Date.now() - w.rev < 36e5);
+async function post(rev, message, data, again) {
+  let r; try { r = await gh(`/contents/cathedral/inbox/${rev}.json`, { method: 'PUT', body: JSON.stringify({ message, content: b64(JSON.stringify(data)) }) }); } catch { toast('보내지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.', 7000); return false; }
+  if (r.ok) return true; if (r.status === 401) { LS.set('key', ''); askKey(again, '열쇠 기간이 끝났습니다. 새로 만들어 넣어 주세요.'); }
+  else askKey(again, `보내지 못했습니다(${r.status}). 열쇠에 Contents 쓰기 권한이 있는지 확인해 주세요.`); return false;
+}
+async function remove(h, sure) {
+  if (!sure && !confirm(h.local ? `‘${h.title}’을(를) 이 기기에서 지울까요?\n되돌릴 수 없습니다.` : `‘${h.title}’을(를) 모두의 목록에서 지울까요?\n앱을 공유받은 모든 분에게서 사라지며, 되돌릴 수 없습니다.`)) return;
+  if (h.local) { await dropLocal(h.id); await load(); draw(); if (chosen?.id === h.id) choose(items[0]); return toast('지웠습니다.'); }
+  if (!LS.get('key', '')) return askKey(() => remove(h, true));
+  const rev = Date.now(); toast('지우고 있습니다…', 20000); if (!await post(rev, '묵상 말씀 지우기', { id: h.id, rev, delete: true }, () => remove(h, true))) return;
+  const sent = LS.get('sent', {}), twins = (await allLocal()).filter(l => key(l) === key(h) || sent[l.id] === h.id).map(l => l.id);
+  waiting = [...waiting.filter(w => w.id !== h.id), { id: h.id, rev, del: true, twins }]; LS.set('waiting', waiting); draw(); toast('지우기를 요청했습니다. 5분쯤 뒤 모두의 목록에서 사라집니다.', 8000); watch();
+}
 async function publish(h) {
   if (!LS.get('key', '')) return askKey(() => publish(h));
-  const rev = Date.now(), id = h.local ? '' : h.id; toast('올리고 있습니다…', 20000);
-  const body = JSON.stringify({ message: '묵상 말씀 보내기', content: b64(JSON.stringify({ id, rev, title: h.title, date: h.date, priest: h.priest, text: h.paras.map(p => p.join(' ')).join('\n\n'), pics: h.pics || [] })) });
-  let r; try { r = await gh(`/contents/cathedral/inbox/${rev}.json`, { method: 'PUT', body }); } catch { return toast('올리지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.', 7000); }
-  if (r.status === 401) { LS.set('key', ''); return askKey(() => publish(h), '열쇠 기간이 끝났습니다. 새로 만들어 넣어 주세요.'); }
-  if (!r.ok) return askKey(() => publish(h), `올리지 못했습니다(${r.status}). 열쇠에 Contents 쓰기 권한이 있는지 확인해 주세요.`);
+  const rev = Date.now(); toast('올리고 있습니다…', 20000);
+  if (!await post(rev, '묵상 말씀 보내기', { id: h.local ? '' : h.id, rev, title: h.title, date: h.date, priest: h.priest, text: h.paras.map(p => p.join(' ')).join('\n\n'), pics: h.pics || [] }, () => publish(h))) return;
   waiting = [...waiting.filter(w => w.id !== h.id), { id: h.id, rev }]; LS.set('waiting', waiting); if (h.local) LS.set('sent', { ...LS.get('sent', {}), [h.id]: rev }); draw(); toast('올렸습니다. 음성으로 바꾼 뒤 5~10분 안에 모두에게 보입니다.', 8000); watch();
 }
 
@@ -116,13 +130,12 @@ let sig = '', polled = 0;
 async function refresh() {
   if (document.hidden || !navigator.onLine) return; polled = Date.now(); let pub; try { pub = await json('data/list.json'); } catch { return; }
   const now = JSON.stringify(pub); if (now === sig) return;
-  const had = new Set(items.filter(h => !h.local).map(h => h.id)), top = items[0]; await load();
-  const got = waiting.filter(w => pub.some(p => p.rev === w.rev)); if (got.length) { waiting = waiting.filter(w => !got.includes(w)); LS.set('waiting', waiting); }
+  const had = new Set(items.filter(h => !h.local).map(h => h.id)), top = items[0], got = await load();
   draw(); const fresh = pub.filter(h => !had.has(h.id));
   if (!chosen || chosen.id === top?.id) choose(items[0]); else choose(items.find(h => h.id === chosen.id || key(h) === key(chosen)) || items[0]);
-  if (got.length) toast('이제 모두에게 보입니다.', 6000); else if (fresh.length) toast(`새 말씀이 올라왔습니다: ${fresh[0].title}`, 7000);
+  if (got.length) toast(got.some(w => !w.del) ? '이제 모두에게 보입니다.' : '모두의 목록에서 지웠습니다.', 6000); else if (fresh.length) toast(`새 말씀이 올라왔습니다: ${fresh[0].title}`, 7000);
 }
-const watch = () => { clearTimeout(watch.t); watch.t = setTimeout(async () => { waiting = waiting.filter(w => Date.now() - w.rev < 36e5); await refresh(); watch(); }, waiting.length ? 25000 : 300000); };
+const watch = () => { clearTimeout(watch.t); watch.t = setTimeout(async () => { waiting = waiting.filter(w => Date.now() - w.rev < (w.del ? 30 * 864e5 : 36e5)); await refresh(); draw(); watch(); }, waiting.length ? 25000 : 300000); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - polled > 15000) { refresh(); watch(); } });
 addEventListener('online', refresh);
 
