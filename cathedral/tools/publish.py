@@ -3,10 +3,11 @@
 
 사용법:  python publish.py 글.txt          (직접 실행)
          python publish.py --event 이벤트.json   (GitHub 이슈에서 자동 실행)
+         python publish.py --inbox              (앱에서 올린 inbox/*.json 처리)
 
 글 형식:  제목: ... / 날짜: 2026-12-24 / 신부님: 1  (빈 줄)  본문
 """
-import hashlib, json, re, subprocess, sys, tempfile
+import base64, hashlib, json, re, subprocess, sys, tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -53,11 +54,22 @@ PIC_FROM = ("https://github.com/user-attachments/assets/", "https://user-images.
 
 def save_pics(urls, hid):
     import io, urllib.request
+    rev = int(datetime.now().timestamp())
     from PIL import Image, ImageOps
     out, folder = [], DATA / "pics"
-    for u in [u for u in urls if u.startswith(PIC_FROM)][:4]:
-        with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "cathedral-app"}), timeout=60) as r:
-            raw = r.read(25_000_001)
+    kept = {}
+    for u in urls:                                   # 고칠 때 그대로 둔 그림은 먼저 읽어 둔다
+        if m := re.fullmatch(r"data/pics/([\w-]+\.webp)(\?.*)?", u):
+            if (folder / m[1]).exists():
+                kept[u] = (folder / m[1]).read_bytes()
+    for u in [u for u in urls if u in kept or u.startswith(PIC_FROM + ("data:image/",))][:4]:
+        if u in kept:
+            raw = kept[u]
+        elif u.startswith("data:"):
+            raw = base64.b64decode(u.split(",", 1)[1])
+        else:
+            with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "cathedral-app"}), timeout=60) as r:
+                raw = r.read(25_000_001)
         if len(raw) > 25_000_000:
             sys.exit("그림이 너무 큽니다(25MB 초과).")
         im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGBA")
@@ -66,7 +78,7 @@ def save_pics(urls, hid):
         folder.mkdir(parents=True, exist_ok=True)
         name = f"{hid}-{len(out) + 1}.webp"
         im.save(folder / name, quality=84)
-        out.append(f"data/pics/{name}")
+        out.append(f"data/pics/{name}?v={rev}")
     return out
 
 
@@ -158,21 +170,38 @@ def record(h, out):
 
 def main():
     a = sys.argv[1:]
+    if a[:1] == ["--inbox"]:
+        for f in sorted((ROOT / "inbox").glob("*.json")):
+            try:
+                x = json.loads(f.read_text("utf-8"))
+                h = parse(f"날짜: {x.get('date', '')}\n신부님: {x.get('priest', '')}\n제목: {' '.join(str(x['title']).split())}\n\n{x['text']}")
+                h["urls"] = [u for u in x.get("pics", []) if isinstance(u, str)]
+                h["rev"] = int(x.get("rev", 0))
+                old = str(x.get("id", ""))
+                publish(h, old if re.fullmatch(r"\d{4}-\d\d-\d\d-[0-9a-f]{6}", old) else None)
+                f.unlink()
+            except (Exception, SystemExit) as e:      # 한 편이 잘못돼도 다음 글을 막지 않는다
+                print(f"::error::{f.name} 발행 실패: {e!r}")   # 파일은 남겨 다음 발행 때 다시 시도한다
+        return
     if a[:1] == ["--event"]:
         issue = json.loads(Path(a[1]).read_text("utf-8"))["issue"]
         h = parse(issue["body"] or "", re.sub(r"^\[묵상\]\s*", "", issue["title"]))
     else:
         h = parse(Path(a[0]).read_text("utf-8"))
-    hid = h["date"] + "-" + hashlib.sha1((h["date"] + h["title"]).encode()).hexdigest()[:6]
+    publish(h)
+
+
+def publish(h, hid=None):
+    hid = hid or h["date"] + "-" + hashlib.sha1((h["date"] + h["title"]).encode()).hexdigest()[:6]
     pics = save_pics(h.pop("urls"), hid)
     AUDIO.mkdir(exist_ok=True)
     marks, secs = record(h, AUDIO / f"{hid}.m4a")
-    h = {"id": hid, **h, "audio": f"audio/{hid}.m4a", "secs": secs, "marks": marks, **({"pics": pics} if pics else {})}
+    h = {"id": hid, **h, "audio": f"audio/{hid}.m4a?v={h.get('rev') or int(datetime.now().timestamp())}", "secs": secs, "marks": marks, **({"pics": pics} if pics else {})}
     (DATA / "homilies" / f"{hid}.json").write_text(json.dumps(h, ensure_ascii=False, separators=(",", ":")), "utf-8")
     p = DATA / "list.json"
     items = [x for x in (json.loads(p.read_text("utf-8")) if p.exists() else []) if x["id"] != hid]
     items.append({"id": hid, "date": h["date"], "title": h["title"], "priest": h["priest"], "secs": secs,
-                  "excerpt": " ".join(h["paras"][0])[:90], **({"pic": pics[0]} if pics else {})})
+                  "excerpt": " ".join(h["paras"][0])[:90], **({"pic": pics[0]} if pics else {}), **({"rev": h["rev"]} if h.get("rev") else {})})
     items.sort(key=lambda x: x["date"], reverse=True)
     p.write_text(json.dumps(items, ensure_ascii=False, indent=1), "utf-8")
     for old in items[KEEP_AUDIO:]:
