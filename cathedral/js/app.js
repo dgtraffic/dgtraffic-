@@ -19,7 +19,7 @@ function parse(text) {
   const title = ps.length > 1 && ps[0].length <= 60 ? ps.shift() : (ps[0] || '').slice(0, 24) + '…';
   return { title, paras: ps.map(split) };
 }
-const json = u => fetch(u).then(r => { if (!r.ok) throw Error(r.status); return r.json(); });
+const json = u => fetch(u, { cache: 'no-cache' }).then(r => { if (!r.ok) throw Error(r.status); return r.json(); });
 
 let items = [], priests = [], chosen = null, open = null, world, place = null, wake = null, dDone = false, openedAt = 0;
 const done = new Set(LS.get('done', []));
@@ -27,6 +27,7 @@ const key = h => h.date + '|' + h.title;
 
 async function load() {
   const [pub, loc, pr] = await Promise.all([json('data/list.json').catch(() => []), allLocal(), json('data/priests.json').catch(() => [])]);
+  sig = JSON.stringify(pub);
   const seen = new Set(pub.map(key)), edits = LS.get('priests', {});
   // 발행된 글에 그림이 없으면 이 기기에 넣어 둔 그림을 보여 준다
   const mine = new Map(loc.filter(h => h.pics?.length).map(h => [key(h), h.pics])); for (const h of pub) if (!h.pic && mine.has(key(h))) h.pics = mine.get(key(h));
@@ -37,6 +38,7 @@ const pname = id => priests.find(p => p.id === String(id))?.name || '';
 
 function choose(h) { chosen = h; $('chosen').textContent = h ? `${h.title}` : '말씀을 넣고 성당으로 들어가 보세요'; }
 function draw() {
+  $('keyBtn').hidden = !LS.get('pub', false);
   const box = $('list'), q = $('find').value.trim(); box.replaceChildren(); $('find').hidden = items.length < 8;
   let month = ''; const shown = items.filter(h => !q || (h.title + h.excerpt + (h.paras ? h.paras.flat().join(' ') : '')).includes(q));
   for (const h of shown) {
@@ -46,7 +48,7 @@ function draw() {
     const src = h.pics?.[0] || h.pic; let th = null; if (src) { th = el('img', 'thumb'); th.src = src; th.alt = ''; th.loading = 'lazy'; }
     const M = el('div', 'm'); if (pname(h.priest)) M.append(el('span', '', pname(h.priest))); if (h.secs) M.append(el('span', '', `듣기 ${Math.round(h.secs / 60)}분`)); if (done.has(h.id)) M.append(el('span', '', '✝ 묵상함'));
     const act = (x, f) => { const e = el('button', '', x); e.onclick = f; M.append(e); };
-    act('공유', () => shareItem(h)); if (h.local) { act('고치기', () => write(h)); if (LS.get('pub', false)) act('모두에게 올리기', () => publish(h)); }
+    act('공유', () => shareItem(h)); const boss = LS.get('pub', false); if (isWaiting(h)) M.append(el('span', 'sending', '모두에게 올리는 중…')); else { if (h.local) act('고치기', () => write(h)); else if (boss) act('고치기', async () => { try { write({ ...await json(`data/homilies/${h.id}.json`) }); } catch { toast('말씀을 불러오지 못했습니다.'); } }); if (h.local && boss) act('모두에게 올리기', () => publish(h)); }
     if (th) t.prepend(th); r.append(D, t, el('p', '', h.excerpt), M); box.append(r);
   }
   if (!shown.length) box.append(el('p', '', q ? '찾는 말씀이 없습니다.' : '아직 말씀이 없습니다. ‘오늘의 말씀 넣기’로 첫 글을 넣어 주세요.'));
@@ -69,22 +71,59 @@ $('addPic').onclick = () => $('picFile').click();
 $('picFile').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; for (const f of fs) { if (pics.length >= 4) { toast('그림은 4장까지 넣을 수 있습니다.'); break; } try { pics.push(await shrink(f)); } catch { toast('이 그림은 열 수 없습니다. JPG나 PNG로 넣어 주세요.'); } } drawPics(); };
 function write(h) {
   editing = h || null; pics = [...(h?.pics || [])]; drawPics(); $('dlgT').textContent = h ? '말씀 고치기' : '오늘의 말씀 넣기'; $('text').value = h ? h.title + '\n\n' + h.paras.map(p => p.join(' ')).join('\n\n') : ''; $('date').value = h?.date || today();
-  $('priest').replaceChildren(...priests.map((p, i) => new Option(p.name || `신부님 ${i + 1}`, p.id))); $('priest').value = h?.priest || LS.get('lastPriest', '1'); $('dlg').showModal();
+  $('priest').replaceChildren(...priests.map((p, i) => new Option(p.name || `신부님 ${i + 1}`, p.id))); $('priest').value = h?.priest || LS.get('lastPriest', '1'); $('save').textContent = LS.get('pub', false) ? '모두에게 올리기' : '목록에 넣기'; $('dlg').showModal();
 }
 $('openWrite').onclick = () => write(); $('cancel').onclick = () => $('dlg').close();
 $('form').onsubmit = async e => {
   e.preventDefault(); const p = parse($('text').value); if (!p.paras.length) return toast('본문을 넣어 주세요.');
+  if (editing && !editing.at) { $('dlg').close(); return publish({ ...p, id: editing.id, date: $('date').value, priest: $('priest').value, pics }); }   // 이미 모두에게 공개된 글 고치기
   const h = { ...p, id: editing?.id || 'my-' + Date.now(), at: editing?.at || Date.now(), date: $('date').value, priest: $('priest').value, pics };
   try { await putLocal(h); } catch { return toast('이 브라우저에 저장하지 못했습니다. 비공개 창이 아닌지 확인해 주세요.'); }
-  navigator.storage?.persist?.(); LS.set('lastPriest', h.priest); $('dlg').close(); await load(); draw(); choose(items.find(x => x.id === h.id) || items[0]); toast('목록에 넣었습니다. 성당을 골라 들어가세요.'); scrollTo({ top: 0, behavior: 'smooth' });
+  navigator.storage?.persist?.(); LS.set('lastPriest', h.priest); $('dlg').close(); await load(); draw(); choose(items.find(x => x.id === h.id) || items[0]); scrollTo({ top: 0, behavior: 'smooth' }); if (LS.get('pub', false)) publish({ ...h, local: true }); else toast('목록에 넣었습니다. 성당을 골라 들어가세요.');
 };
+// ---------- 모두에게 올리기: 발행 열쇠로 저장소에 글을 보내면 GitHub가 음성으로 바꿔 모두의 목록에 넣는다 ----------
+const gh = (path, o = {}, k = LS.get('key', '')) => fetch(`https://api.github.com/repos/${REPO}${path}`, { ...o, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + k } });
+$('keyLink').href = `https://github.com/settings/personal-access-tokens/new?name=${encodeURIComponent('cathedral-app')}&description=${encodeURIComponent('말씀의 성당 앱에서 묵상 글 올리기')}&expires_in=366&contents=write`;
+let after = null;
+const askKey = (then, msg = '') => { after = then || null; $('key').value = ''; $('kErr').textContent = msg; $('kdlg').showModal(); };
+$('kCancel').onclick = () => $('kdlg').close(); $('keyBtn').onclick = () => askKey();
+$('kform').onsubmit = async e => {
+  e.preventDefault(); const k = $('key').value.trim(), b = $('kSave'); b.disabled = true; $('kErr').textContent = '';
+  try {
+    const r = await gh('', {}, k), d = r.ok ? await r.json() : null;
+    if (r.status === 401) $('kErr').textContent = '열쇠가 맞지 않거나 기간이 끝났습니다. 다시 복사해 주세요.';
+    else if (!d?.permissions?.push) $('kErr').textContent = '이 열쇠로는 글을 올릴 수 없습니다. dgtraffic- 저장소를 선택했는지, 저장소 주인 계정인지 확인해 주세요.';
+    else { LS.set('key', k); $('kdlg').close(); draw(); toast('열쇠를 저장했습니다.'); after?.(); }
+  } catch { $('kErr').textContent = 'GitHub에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.'; } b.disabled = false;
+};
+const b64 = s => { const u = new TextEncoder().encode(s); let o = ''; for (let i = 0; i < u.length; i += 32768) o += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(o); };
+let waiting = LS.get('waiting', []);          // 올렸지만 아직 모두의 목록에 나타나지 않은 글
+const isWaiting = h => waiting.some(w => w.id === h.id);
 async function publish(h) {
-  const t = `제목: ${h.title}\n날짜: ${h.date}\n신부님: ${h.priest}\n\n${h.paras.map(p => p.join(' ')).join('\n\n')}`;
-  try { await navigator.clipboard.writeText(t); } catch { return toast('글을 복사하지 못했습니다.'); }
-  (h.pics || []).forEach((p, i) => { const a = el('a'); a.href = p; a.download = `${h.date}-picture${i + 1}.jpg`; a.click(); });
-  alert('글을 복사했습니다.\n\n이어서 열리는 GitHub 화면의 본문 칸에 붙여 넣'+(h.pics?.length ? `고, 같은 칸에 그림 ${h.pics.length}장도 첨부하세요.\n(그림 파일은 이 기기에 저장해 두었습니다)\n업로드가 끝나면` : '고') + ' ‘Create’를 누르세요.\n몇 분 뒤 모두의 목록에 음성과 함께 나타납니다.');
-  window.open(`https://github.com/${REPO}/issues/new?title=${encodeURIComponent('[묵상] ' + h.title)}`, '_blank', 'noopener');
+  if (!LS.get('key', '')) return askKey(() => publish(h));
+  const rev = Date.now(), id = h.local ? '' : h.id; toast('올리고 있습니다…', 20000);
+  const body = JSON.stringify({ message: '묵상 말씀 보내기', content: b64(JSON.stringify({ id, rev, title: h.title, date: h.date, priest: h.priest, text: h.paras.map(p => p.join(' ')).join('\n\n'), pics: h.pics || [] })) });
+  let r; try { r = await gh(`/contents/cathedral/inbox/${rev}.json`, { method: 'PUT', body }); } catch { return toast('올리지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.', 7000); }
+  if (r.status === 401) { LS.set('key', ''); return askKey(() => publish(h), '열쇠 기간이 끝났습니다. 새로 만들어 넣어 주세요.'); }
+  if (!r.ok) return askKey(() => publish(h), `올리지 못했습니다(${r.status}). 열쇠에 Contents 쓰기 권한이 있는지 확인해 주세요.`);
+  waiting = [...waiting.filter(w => w.id !== h.id), { id: h.id, rev }]; LS.set('waiting', waiting); draw(); toast('올렸습니다. 음성으로 바꾼 뒤 5~10분 안에 모두에게 보입니다.', 8000); watch();
 }
+
+// ---------- 새 말씀 받기: 열어 둔 앱도 스스로 새 목록을 받아 온다 ----------
+let sig = '', polled = 0;
+async function refresh() {
+  if (document.hidden || !navigator.onLine) return; polled = Date.now(); let pub; try { pub = await json('data/list.json'); } catch { return; }
+  const now = JSON.stringify(pub); if (now === sig) return;
+  const had = new Set(items.filter(h => !h.local).map(h => h.id)), top = items[0]; await load();
+  const got = waiting.filter(w => pub.some(p => p.rev === w.rev)); if (got.length) { waiting = waiting.filter(w => !got.includes(w)); LS.set('waiting', waiting); }
+  draw(); const fresh = pub.filter(h => !had.has(h.id));
+  if (!chosen || chosen.id === top?.id) choose(items[0]); else choose(items.find(h => h.id === chosen.id || key(h) === key(chosen)) || items[0]);
+  if (got.length) toast('이제 모두에게 보입니다.', 6000); else if (fresh.length) toast(`새 말씀이 올라왔습니다: ${fresh[0].title}`, 7000);
+}
+const watch = () => { clearTimeout(watch.t); watch.t = setTimeout(async () => { waiting = waiting.filter(w => Date.now() - w.rev < 36e5); await refresh(); watch(); }, waiting.length ? 25000 : 300000); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - polled > 15000) { refresh(); watch(); } });
+addEventListener('online', refresh);
+
 let ep = null; const editPriest = p => { ep = p; $('pName').value = p.name; $('pRole').value = p.role; $('pIntro').value = p.intro; $('pdlg').showModal(); };
 $('pCancel').onclick = () => $('pdlg').close();
 $('pform').onsubmit = async e => { e.preventDefault(); const a = LS.get('priests', {}); a[ep.id] = { name: $('pName').value.trim(), role: $('pRole').value.trim(), intro: $('pIntro').value.trim() }; LS.set('priests', a); $('pdlg').close(); await load(); draw(); };
@@ -106,7 +145,7 @@ $('file').onchange = async e => {
     if (d.priests) LS.set('priests', { ...LS.get('priests', {}), ...d.priests }); await load(); draw(); toast(`${ok.length}편을 불러왔습니다.`);
   } catch { toast('백업 파일을 읽지 못했습니다.'); } e.target.value = '';
 };
-$('pub').checked = LS.get('pub', false); $('pub').onchange = e => { LS.set('pub', e.target.checked); draw(); };
+$('pub').checked = LS.get('pub', false); $('pub').onchange = e => { LS.set('pub', e.target.checked); draw(); if (e.target.checked && !LS.get('key', '')) askKey(); };
 $('find').oninput = draw;
 
 // ---------- 성당 안 ----------
@@ -122,8 +161,8 @@ const setProg = () => { const b = $('scroll'), s = b.scrollTop / Math.max(1, b.s
 const lock = async () => { try { if (!wake || wake.released) wake = await navigator.wakeLock?.request('screen'); } catch { } };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && rd.playing) lock(); });
 
-async function openItem(h) {
-  const full = h.paras ? h : await json(`data/homilies/${encodeURIComponent(h.id)}.json`); if (open?.id === h.id && open.at === h.at) return; open = full; dDone = heard = false; await rd.load(full);
+async function openItem(h) {   // 고친 글은 rev가 달라져 다시 연다
+  const full = h.paras ? h : await json(`data/homilies/${encodeURIComponent(h.id)}.json`); if (open?.id === h.id && open.at === h.at && open.rev === full.rev) return; open = full; dDone = heard = false; await rd.load(full);
   $('hMeta').textContent = [h.date.replace(/-/g, '. '), pname(h.priest)].filter(Boolean).join(' · '); $('art').replaceChildren(...(full.pics || h.pics || []).map((p, i) => { const b = el('button'), m = el('img'); m.src = p; m.alt = `${h.title} 그림 ${i + 1}`; b.setAttribute('aria-label', '그림 크게 보기'); b.onclick = () => { const z = $('zoom').querySelector('img'); z.src = p; z.alt = m.alt; $('zoom').showModal(); }; b.append(m); return b; }));
   $('hTitle').textContent = $('dTitle').textContent = h.title; $('dMeta').textContent = $('hMeta').textContent;
   sents = []; $('body').replaceChildren(...full.paras.map(p => { const e = el('p'); p.forEach(s => { const x = el('span', '', s), k = sents.length; x.onclick = () => rd.jump(k); sents.push(x); e.append(x, ' '); }); return e; })); $('scroll').scrollTop = 0;
@@ -207,5 +246,6 @@ $('dExit').onclick = () => { $('driving').hidden = true; if (dDone && heard) { d
   const av = LS.get('avatar', 0); AVATARS.forEach((a, i) => { const b = el('button', '', a.name); b.setAttribute('aria-pressed', i === av); b.onclick = () => { LS.set('avatar', i); world?.setAvatar(i); [...$('avatars').children].forEach((x, k) => x.setAttribute('aria-pressed', k === i)); }; $('avatars').append(b); });
   $('credits').innerHTML = '사진: 성 베드로 대성당 <a href="https://commons.wikimedia.org/wiki/File:Nave_of_Saint_Peter%27s_Basilica_towards_the_apse.jpg">Wilfredor</a>(CC0) · 사그라다 파밀리아 <a href="https://commons.wikimedia.org/wiki/File:Sagrada_Familia_inside_View_Benches.jpg">Bxalber</a>(<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ko">CC BY-SA 4.0</a>) · 밀라노 대성당 <a href="https://commons.wikimedia.org/wiki/File:Milano_-_Duomo_di_Milano_interno_-_Veduta_prospettica_della_Navata_Centrale_verso_il_Presbiterio.jpg">Angels1964</a>(<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ko">CC BY-SA 4.0</a>). 크기를 줄이고 잘라 썼습니다.';
   try { world = createWorld($('world'), { avatar: av, images: Object.fromEntries(Object.entries(CATHEDRALS).map(([k, c]) => [k, c.img])), onPortal: enter, onTouch: touch }); } catch (e) { console.error(e); }
+  watch(); refresh();
   if (/localhost|127\./.test(location.hostname)) window.__w = world; else navigator.serviceWorker?.register('sw.js').catch(() => {});
 })();
