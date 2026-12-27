@@ -8,6 +8,7 @@
 <meta property="og:title" content="말씀의 성당"><meta property="og:description" content="아름다운 성당 안에서 오늘의 말씀을 읽고 들어 보세요.">
 <meta property="og:image" content="https://dgtraffic.github.io/dgtraffic-/cathedral/icons/icon-512.png">
 <meta name="theme-color" content="#10142f"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="말씀의 성당">
+<script>addEventListener("beforeinstallprompt", e => { e.preventDefault(); window.__bip = e; });</script>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap" rel="stylesheet">
@@ -18,6 +19,7 @@
 
 <main id="home">
   <section class="hero">
+    <div id="getApp" hidden><img src="icons/icon-192.png" alt="" width="40" height="40"><span>휴대폰에 앱으로 두고<br>매일 말씀을 만나세요</span><button class="primary" id="getGo">앱 설치</button><button id="getNo" aria-label="설치 안내 닫기">✕</button></div>
     <header><h1>말씀의 성당</h1><p id="chosen"></p></header>
     <nav class="doors" aria-label="들어갈 성당"></nav>
     <div class="who"><span>나의 아바타</span><div id="avatars" role="group" aria-label="아바타 고르기"></div></div>
@@ -91,6 +93,11 @@
   <label>성함<input id="pName" placeholder="홍길동 베드로 신부님"></label><label>소임<input id="pRole"></label><label>소개<textarea id="pIntro" rows="4"></textarea></label>
   <div class="row end"><button type="button" class="plain" id="pCancel">취소</button><button class="primary">저장</button></div>
 </form></dialog>
+<dialog id="idlg" aria-labelledby="iTitle">
+  <h2 id="iTitle">앱으로 설치하기</h2>
+  <p id="iText"></p><ol id="iSteps"></ol>
+  <div class="row end"><button class="plain" id="iCopy">주소 복사</button><button class="plain" id="iClose">닫기</button><button class="primary" id="iGo"></button></div>
+</dialog>
 <dialog id="kdlg"><form method="dialog" id="kform">
   <h2>발행 열쇠 넣기</h2>
   <p>처음 한 번만 하면 됩니다. 열쇠는 이 기기에만 저장되며, 다른 사람에게 보여 주지 마세요.</p>

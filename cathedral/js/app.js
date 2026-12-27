@@ -134,10 +134,41 @@ $('pform').onsubmit = async e => { e.preventDefault(); const a = LS.get('priests
 async function share(d) { try { if (navigator.share) return await navigator.share(d); await navigator.clipboard.writeText([d.text, d.url].filter(Boolean).join('\n')); toast('복사했습니다. 대화창에 붙여 넣으세요.'); } catch (e) { if (e.name !== 'AbortError') toast('공유하지 못했습니다.'); } }
 const base = location.origin + location.pathname;
 const shareItem = h => h.local ? share({ title: h.title, text: h.title + '\n\n' + h.paras.map(p => p.join(' ')).join('\n\n') }) : share({ title: h.title, text: h.title, url: `${base}?h=${h.id}` });
-$('shareApp').onclick = () => share({ title: '말씀의 성당', text: '성당 안에서 매일의 말씀을 읽고 들어 보세요.', url: base });
-let bip = null; const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone, ios = /iPhone|iPad/.test(navigator.userAgent);
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); bip = e; $('install').hidden = false; }); if (ios && !standalone) $('install').hidden = false;
-$('install').onclick = async () => { if (bip) { bip.prompt(); await bip.userChoice; bip = null; $('install').hidden = true; } else toast('Safari 아래쪽 공유 버튼을 누르고 ‘홈 화면에 추가’를 고르세요.', 7000); };
+$('shareApp').onclick = () => share({ title: '말씀의 성당', text: '성당 안에서 매일의 말씀을 읽고 들어 보세요. 열어서 ‘앱 설치’를 누르면 홈 화면에 둘 수 있습니다.', url: base });
+// 설치: 카카오톡 같은 앱 안의 브라우저에서는 설치가 안 되므로 먼저 기본 브라우저로 넘긴다
+const UA = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1), droid = /Android/.test(UA);
+const standalone = matchMedia('(display-mode: standalone)').matches || !!navigator.standalone;
+const kakao = /KAKAOTALK/i.test(UA), line = /\bLine\//i.test(UA), inapp = kakao || line || /NAVER\(inapp|FBAN|FBAV|FB_IAB|Instagram|DaumApps|BAND\/|; wv\)/i.test(UA);
+let installed = standalone;
+const outUrl = () => { const u = new URL(location.href); u.searchParams.set('install', '1'); if (line) u.searchParams.set('openExternalBrowser', '1'); return u; };
+function goOut() {
+  const u = outUrl();
+  if (kakao) location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(u.href);
+  else if (line) location.href = u.href;
+  else location.href = `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(u.href)};end`;
+}
+function guide() {
+  let text, steps = [], go = '', run = null;
+  if (inapp) {
+    text = '지금 화면에서는 설치할 수 없어, 인터넷 브라우저로 옮겨 가야 합니다.';
+    if (kakao || line || droid) { go = '브라우저로 열기'; run = goOut; steps = ['아래 ‘브라우저로 열기’를 누릅니다.', '새로 열린 화면에서 설치를 이어갑니다.']; }
+    else steps = ['‘주소 복사’를 누릅니다.', 'Safari를 열고 주소창에 붙여 넣습니다.', '다시 ‘앱 설치’를 누릅니다.'];
+  } else if (window.__bip) { text = '‘설치’를 누르면 홈 화면에 말씀의 성당이 생깁니다. 앱스토어는 필요 없습니다.'; go = '설치'; run = async () => { const p = window.__bip; window.__bip = null; $('idlg').close(); p.prompt(); await p.userChoice; }; }
+  else if (ios) { text = '아이폰과 아이패드에서는 이렇게 설치합니다.'; steps = ['화면의 공유 버튼(네모에서 화살표가 위로 나온 모양)을 누릅니다. 보이지 않으면 ‘…’ 버튼을 먼저 누르세요.', '목록을 내려 ‘홈 화면에 추가’를 누릅니다.', '오른쪽 위 ‘추가’를 누르면 끝입니다.']; }
+  else if (droid) { text = '이미 설치했다면 홈 화면에서 찾아보세요. 아직이라면 이렇게 설치합니다.'; steps = ['브라우저의 메뉴 버튼(⋮ 또는 ☰)을 누릅니다.', '‘홈 화면에 추가’ 또는 ‘앱 설치’를 누릅니다.', '‘설치’를 누르면 끝입니다.']; }
+  else { text = '휴대폰에서 이 주소를 열면 앱으로 설치할 수 있습니다. 컴퓨터에서는 이렇게 합니다.'; steps = ['Chrome, Edge: 주소창 오른쪽의 설치 버튼을 누릅니다.', 'Mac의 Safari: 파일 메뉴에서 ‘Dock에 추가’를 고릅니다.']; }
+  $('iText').textContent = text; $('iSteps').replaceChildren(...steps.map(t => el('li', '', t)));
+  $('iGo').hidden = !go; $('iGo').textContent = go; $('iGo').onclick = run; $('iCopy').hidden = !inapp;
+  if (!$('idlg').open) $('idlg').showModal();
+}
+const showInstall = () => { $('install').hidden = installed; $('getApp').hidden = installed || LS.get('noInstall', 0) > Date.now(); };
+$('install').onclick = $('getGo').onclick = guide; $('iClose').onclick = () => $('idlg').close();
+$('getNo').onclick = () => { LS.set('noInstall', Date.now() + 14 * 864e5); showInstall(); };      // 닫으면 2주 동안 띄우지 않는다
+$('iCopy').onclick = async () => { try { await navigator.clipboard.writeText(outUrl().href); toast('주소를 복사했습니다.'); } catch { prompt('이 주소를 길게 눌러 복사하세요.', outUrl().href); } };
+addEventListener('beforeinstallprompt', () => { if ($('idlg').open) guide(); });
+addEventListener('appinstalled', () => { installed = true; if ($('idlg').open) $('idlg').close(); showInstall(); toast('설치했습니다. 홈 화면에서 열어 보세요.', 6000); });
+showInstall();
+{ const u = new URL(location.href); if (u.searchParams.has('install') || u.searchParams.has('openExternalBrowser')) { const want = u.searchParams.has('install') && !installed; u.searchParams.delete('install'); u.searchParams.delete('openExternalBrowser'); history.replaceState(null, '', u); if (want) guide(); } }
 $('export').onclick = async () => { const a = el('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ homilies: await allLocal(), priests: LS.get('priests', {}), prayers: LS.get('prayers', []) }, null, 1)], { type: 'application/json' })); a.download = `말씀의성당-백업-${today()}.json`; a.click(); };
 $('import').onclick = () => $('file').click();
 $('file').onchange = async e => {
