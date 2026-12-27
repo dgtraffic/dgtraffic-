@@ -90,9 +90,9 @@ $('form').onsubmit = async e => {
 };
 // ---------- 모두에게 올리기: 발행 열쇠로 저장소에 글을 보내면 GitHub가 음성으로 바꿔 모두의 목록에 넣는다 ----------
 const gh = (path, o = {}, k = LS.get('key', '')) => fetch(`https://api.github.com/repos/${REPO}${path}`, { ...o, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + k } });
-$('keyLink').href = `https://github.com/settings/personal-access-tokens/new?name=${encodeURIComponent('cathedral-app')}&description=${encodeURIComponent('말씀의 성당 앱에서 묵상 글 올리기')}&expires_in=366&contents=write`;
+const keyUrl = () => `https://github.com/settings/personal-access-tokens/new?name=cathedral-app-${Date.now().toString(36)}&description=${encodeURIComponent('말씀의 성당 앱에서 묵상 글 올리기')}&expires_in=366&contents=write`;
 let after = null;
-const askKey = (then, msg = '') => { after = then || null; $('key').value = ''; $('kErr').textContent = msg; $('kdlg').showModal(); };
+const askKey = (then, msg = '') => { after = then || null; $('key').value = ''; $('kErr').textContent = msg; $('keyLink').href = keyUrl(); $('kdlg').showModal(); };
 $('kCancel').onclick = () => $('kdlg').close(); $('keyBtn').onclick = () => askKey();
 $('kform').onsubmit = async e => {
   e.preventDefault(); const k = $('key').value.trim(), b = $('kSave'); b.disabled = true; $('kErr').textContent = '';
